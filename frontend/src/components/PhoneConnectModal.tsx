@@ -1,12 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import React, { useState, useEffect } from "react";
+import { QRCodeSVG } from "qrcode.react";
 
 interface PhoneConnectModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-export const PhoneConnectModal: React.FC<PhoneConnectModalProps> = ({ open, onClose }) => {
+export const PhoneConnectModal: React.FC<PhoneConnectModalProps> = ({
+  open,
+  onClose,
+}) => {
   const [networkInfo, setNetworkInfo] = useState<{
     local_ip: string;
     port: number;
@@ -18,13 +21,13 @@ export const PhoneConnectModal: React.FC<PhoneConnectModalProps> = ({ open, onCl
 
   useEffect(() => {
     if (open) {
-      fetch('/api/network-info')
+      fetch("/api/network-info")
         .then((r) => r.json())
         .then((d) => setNetworkInfo(d))
         .catch(() => {
           // Fallback to window host
           const host = window.location.hostname;
-          const port = window.location.port || '8585';
+          const port = window.location.port || "8585";
           setNetworkInfo({
             local_ip: host,
             port: Number(port),
@@ -93,12 +96,15 @@ export const PhoneConnectModal: React.FC<PhoneConnectModalProps> = ({ open, onCl
               onClick={copyUrl}
               className="px-2.5 py-1 bg-brand-600 hover:bg-brand-500 text-white rounded text-[11px] font-sans font-semibold shrink-0"
             >
-              {copied ? '✓ Copied' : 'Copy'}
+              {copied ? "✓ Copied" : "Copy"}
             </button>
           </div>
           {networkInfo?.mdns_url && networkInfo.mdns_url !== targetUrl && (
             <p className="text-[10px] text-slate-400 font-mono">
-              Also accessible at: <span className="text-slate-300 select-all">{networkInfo.mdns_url}</span>
+              Also accessible at:{" "}
+              <span className="text-slate-300 select-all">
+                {networkInfo.mdns_url}
+              </span>
             </p>
           )}
         </div>
@@ -110,17 +116,27 @@ export const PhoneConnectModal: React.FC<PhoneConnectModalProps> = ({ open, onCl
           </div>
           <div className="space-y-1.5 text-[11px] text-slate-300 leading-relaxed">
             <p>
-              🍏 <strong className="text-white">iPhone (Safari):</strong> Scan QR or open link in Safari → tap <strong className="text-white">Share</strong> icon → tap <strong className="text-emerald-400">Add to Home Screen</strong>.
+              🍏 <strong className="text-white">iPhone (Safari):</strong> Scan
+              QR or open link in Safari → tap{" "}
+              <strong className="text-white">Share</strong> icon → tap{" "}
+              <strong className="text-emerald-400">Add to Home Screen</strong>.
             </p>
             <p>
-              🤖 <strong className="text-white">Android (Chrome):</strong> Scan QR or open in Chrome → tap <strong className="text-emerald-400">Install App</strong> or Menu (⋮) → <strong className="text-emerald-400">Add to Home screen</strong>.
+              🤖 <strong className="text-white">Android (Chrome):</strong> Scan
+              QR or open in Chrome → tap{" "}
+              <strong className="text-emerald-400">Install App</strong> or Menu
+              (⋮) →{" "}
+              <strong className="text-emerald-400">Add to Home screen</strong>.
             </p>
           </div>
         </div>
 
         <div className="text-[10px] text-amber-300/80 bg-amber-950/30 border border-amber-500/20 px-3 py-2 rounded-lg flex items-center gap-2">
           <span>📶</span>
-          <span>Ensure your phone is connected to the same Wi-Fi network as this Mac.</span>
+          <span>
+            Ensure your phone is connected to the same Wi-Fi network as this
+            Mac.
+          </span>
         </div>
       </div>
     </div>
