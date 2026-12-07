@@ -9,7 +9,14 @@ import gspread
 from google.oauth2.service_account import Credentials
 
 
-CREDENTIALS_FILE = "naukri-sheets-integration-42556bd602fd.json"
+_CREDENTIAL_CANDIDATES = [
+    Path("google_sheets_credentials.json"),
+    Path("naukri-sheets-integration-42556bd602fd.json"),
+]
+CREDENTIALS_FILE = next(
+    (str(p) for p in _CREDENTIAL_CANDIDATES if p.exists()),
+    str(_CREDENTIAL_CANDIDATES[0]),
+)
 SPREADSHEET_ID_ENV = "GOOGLE_SHEETS_SPREADSHEET_ID"
 
 HEADERS = [

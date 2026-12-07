@@ -25,14 +25,26 @@ PROJECT_DIR = Path(__file__).resolve().parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
+from common.paths import data_file, log_dir, session_file as resolve_session_file
+
+# Windows consoles and pipes default to cp1252, which cannot encode the emoji
+# used throughout the logs. Force UTF-8 for this process and its children.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 WEB_DIR = PROJECT_DIR / "web"
-LOG_DIR = PROJECT_DIR / "scheduler_logs"
-APPLICATIONS_LOG = PROJECT_DIR / "applications_log.csv"
+LOG_DIR = log_dir()
+APPLICATIONS_LOG = data_file("applications_log.csv")
 VENV_PYTHON = PROJECT_DIR / ".venv" / "bin" / "python"
+if os.name == "nt":
+    VENV_PYTHON = PROJECT_DIR / ".venv" / "Scripts" / "python.exe"
 if not VENV_PYTHON.exists():
     VENV_PYTHON = Path(sys.executable)
 
-from scripts.automation_diagnostics import diagnose_daily_run, trigger_task_run
 from core.sheets_manager import get_sheets_manager
 from core.profile_manager import get_profile_manager
 from common.power_manager import get_power_status
@@ -41,8 +53,6 @@ from common.power_manager import get_power_status
 _METRICS_CACHE = None
 _METRICS_CACHE_TIME = 0.0
 _WATCHED_FILES_MTIME = {}
-_DIAGNOSTICS_CACHE = None
-_DIAGNOSTICS_CACHE_TIME = 0.0
 _APP_LOG_MTIME = 0.0
 _APP_LOG_PARSED = None
 
@@ -166,7 +176,7 @@ def _compute_all_metrics():
         except Exception as e:
             print(f"Error parsing APPLICATIONS_LOG for today: {e}")
 
-    processed_csv = PROJECT_DIR / "processed_jobs.csv"
+    processed_csv = data_file("processed_jobs.csv")
     processed_count = 0
     lifetime_applied = 225
     if processed_csv.exists():
@@ -221,7 +231,7 @@ def _compute_all_metrics():
         "lifetime_posts": 0,
         "url": "https://www.linkedin.com/in/abhishekanand7601/recent-activity/all/"
     }
-    li_posts_file = PROJECT_DIR / "linkedin_posts_history.json"
+    li_posts_file = data_file("linkedin_posts_history.json")
     if li_posts_file.exists():
         try:
             with open(li_posts_file, "r", encoding="utf-8") as f:
@@ -261,7 +271,7 @@ def _compute_all_metrics():
         print(f"Notice fetching live sheet stats: {e}")
 
     if sheet_data["total"] == 0:
-        sheet_file = PROJECT_DIR / "google_sheets_status.json"
+        sheet_file = data_file("google_sheets_status.json")
         if sheet_file.exists():
             try:
                 with open(sheet_file, "r", encoding="utf-8") as f:
@@ -291,7 +301,7 @@ def _compute_all_metrics():
         "overall_status": "REVAMP_TRIGGERED",
         "last_audit_date": "2026-10-28"
     }
-    weekly_file = PROJECT_DIR / "weekly_metrics_history.json"
+    weekly_file = data_file("weekly_metrics_history.json")
     if weekly_file.exists():
         try:
             with open(weekly_file, "r", encoding="utf-8") as f:
@@ -320,7 +330,7 @@ def _compute_all_metrics():
         "logged_outreaches": 99,
         "inbound_replies": 0
     }
-    outreach_queue_file = PROJECT_DIR / "outreach_queue.json"
+    outreach_queue_file = data_file("outreach_queue.json")
     if outreach_queue_file.exists():
         try:
             with open(outreach_queue_file, "r", encoding="utf-8") as f:
@@ -329,7 +339,7 @@ def _compute_all_metrics():
         except Exception:
             pass
 
-    outreach_log_file = PROJECT_DIR / "outreach_log.csv"
+    outreach_log_file = data_file("outreach_log.csv")
     if outreach_log_file.exists():
         try:
             with open(outreach_log_file, "r", encoding="utf-8", errors="replace") as f:
@@ -342,7 +352,7 @@ def _compute_all_metrics():
         "total_questions": 256,
         "total_companies": 22
     }
-    interview_file = PROJECT_DIR / "interview_prep.csv"
+    interview_file = data_file("interview_prep.csv")
     if interview_file.exists():
         try:
             with open(interview_file, "r", encoding="utf-8", errors="replace") as f:
@@ -367,7 +377,7 @@ def _compute_all_metrics():
     }
 
     # 8. Full Conversion Funnel & Interview Pipeline
-    meetings_file = PROJECT_DIR / "recruiter_meetings_detected.json"
+    meetings_file = data_file("recruiter_meetings_detected.json")
     interviews_detected = 0
     if meetings_file.exists():
         try:
@@ -376,7 +386,7 @@ def _compute_all_metrics():
         except Exception:
             pass
 
-    followup_file = PROJECT_DIR / "outreach_followup_state.json"
+    followup_file = data_file("outreach_followup_state.json")
     followups_staged = 0
     if followup_file.exists():
         try:
@@ -425,7 +435,7 @@ def _compute_all_metrics():
     }
 
     naukri_daily_history = []
-    daily_file = PROJECT_DIR / "naukri_daily_analytics.json"
+    daily_file = data_file("naukri_daily_analytics.json")
     if daily_file.exists():
         try:
             with open(daily_file, "r") as f:
@@ -539,13 +549,13 @@ def get_all_metrics():
 
     watched_files = [
         APPLICATIONS_LOG,
-        PROJECT_DIR / "processed_jobs.csv",
-        PROJECT_DIR / "google_sheets_status.json",
-        PROJECT_DIR / "weekly_metrics_history.json",
-        PROJECT_DIR / "outreach_followup_state.json",
-        PROJECT_DIR / "recruiter_meetings_detected.json",
-        PROJECT_DIR / "linkedin_posts_history.json",
-        PROJECT_DIR / "naukri_daily_analytics.json"
+        data_file("processed_jobs.csv"),
+        data_file("google_sheets_status.json"),
+        data_file("weekly_metrics_history.json"),
+        data_file("outreach_followup_state.json"),
+        data_file("recruiter_meetings_detected.json"),
+        data_file("linkedin_posts_history.json"),
+        data_file("naukri_daily_analytics.json")
     ]
 
     changed = False
@@ -677,10 +687,9 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         url_path = parsed.path
 
-        # 1. Serve React Frontend (Prioritize Vite Compiled React Build, Fallback to Legacy HTML)
+        # 1. Serve React Frontend (Vite production build in web/dist)
         if url_path in ("/", "/index.html"):
-            dist_index = WEB_DIR / "dist" / "index.html"
-            index_path = dist_index if dist_index.exists() else (WEB_DIR / "index.html")
+            index_path = WEB_DIR / "dist" / "index.html"
             if index_path.exists():
                 content = index_path.read_bytes()
                 self.send_response(200)
@@ -692,7 +701,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(content)
             else:
-                self.send_error(404, "web/index.html not found")
+                self.send_error(404, "Dashboard build not found. Run 'npm run build' in frontend/.")
             return
 
         # 1b. Serve Static Assets (from Vite Production Bundle: /assets/*)
@@ -763,24 +772,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        # 2. Daily Diagnostics Timeline & Health Probes (15s Battery-Saving Cache)
-        if url_path == "/api/diagnostics":
-            global _DIAGNOSTICS_CACHE, _DIAGNOSTICS_CACHE_TIME
-            import time
-            now = time.time()
-            if _DIAGNOSTICS_CACHE is not None and (now - _DIAGNOSTICS_CACHE_TIME < 15.0):
-                self.send_json(_DIAGNOSTICS_CACHE)
-                return
-            try:
-                report = diagnose_daily_run()
-                _DIAGNOSTICS_CACHE = report
-                _DIAGNOSTICS_CACHE_TIME = now
-                self.send_json(report)
-            except Exception as e:
-                self.send_json({"error": str(e), "status": "ERROR"}, status=500)
-            return
-
-        # 3. Overall System Status & Application Counts
+        # 2. Overall System Status & Application Counts
         if url_path == "/api/status":
             self.handle_api_status()
             return
@@ -827,7 +819,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
 
         # 6b. Google Sheets Last Batch Run Outcome Report
         if url_path == "/api/google-sheets/batch-outcome":
-            outcome_file = PROJECT_DIR / "sheet_batch_outcome.json"
+            outcome_file = data_file("sheet_batch_outcome.json")
             if outcome_file.exists():
                 try:
                     with open(outcome_file, "r", encoding="utf-8") as f:
@@ -848,25 +840,10 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": str(e)}, status=500)
             return
 
-        # 8. Scraped Interview Prep & Company Questions
-        if url_path == "/api/interview-prep":
-            try:
-                interview_file = PROJECT_DIR / "interview_prep.csv"
-                entries = []
-                if interview_file.exists():
-                    with open(interview_file, "r", encoding="utf-8", errors="replace") as f:
-                        reader = csv.DictReader(f)
-                        for row in reader:
-                            entries.append(row)
-                self.send_json({"success": True, "count": len(entries), "data": entries})
-            except Exception as e:
-                self.send_json({"success": False, "error": str(e), "data": []}, status=500)
-            return
-
-        # 9. Recruiter Meetings & Interview Radar (Tier 3)
+        # 8. Recruiter Meetings & Interview Radar (Tier 3)
         if url_path == "/api/recruiter-meetings":
             try:
-                meetings_file = PROJECT_DIR / "recruiter_meetings_detected.json"
+                meetings_file = data_file("recruiter_meetings_detected.json")
                 meetings = []
                 if meetings_file.exists():
                     with open(meetings_file, "r", encoding="utf-8") as f:
@@ -878,7 +855,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
 
         # 10. Download RFC-5545 Recruiter Calendar Invite (.ics)
         if url_path == "/api/ics/download":
-            ics_file = PROJECT_DIR / "recruiter_interview.ics"
+            ics_file = data_file("recruiter_interview.ics")
             if ics_file.exists():
                 content = ics_file.read_bytes()
                 self.send_response(200)
@@ -915,7 +892,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             key: (check_portal(key, conf)["status"] == "LOGGED IN")
             for key, conf in PORTALS.items()
         }
-        sessions["universal_ats"] = (PROJECT_DIR / "session_universal_ats.json").exists()
+        sessions["universal_ats"] = resolve_session_file("universal_ats").exists()
 
         self.send_json({
             "candidate": {
@@ -923,7 +900,12 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 "email": profile_data.get("email") or "abhishek.anand.7601@gmail.com",
                 "phone": profile_data.get("phone") or "+91-8839617601",
                 "experience": profile_data.get("total_experience_years", 3.5),
-                "notice_period": "0 days (Immediate)",
+                "notice_period": (
+                    "0 days (Immediate)" if profile_data.get("immediately_available")
+                    else f"{profile_data.get('notice_period_days', 0)} days"
+                ),
+                "current_ctc": f"{profile_data.get('current_ctc_lpa', 0)} LPA",
+                "expected_ctc": f"{profile_data.get('expected_ctc_lpa', 0)} LPA (Negotiable)",
                 "target_roles": profile_data.get("target_roles", ["React Developer"]),
                 "current_city": profile_data.get("current_city", "Patna")
             },
@@ -951,82 +933,86 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
         except Exception:
             body = {}
 
-        # 1. Trigger Scheduled Tasks & Automation Pipelines
+        # 1. Trigger Automation Pipelines (manual only)
         if url_path == "/api/trigger-task":
             task_id = body.get("task_id")
-            if task_id == "all_missed":
-                report = diagnose_daily_run()
-                triggered = []
-                for t in report.get("tasks", []):
-                    if t.get("status") in ("FAILED", "MISSED"):
-                        trigger_task_run(t["id"])
-                        triggered.append(t["name"])
-                self.send_json({"success": True, "message": f"Triggered catch-up for {len(triggered)} tasks: {', '.join(triggered)}"})
-            elif task_id == "morning_burst":
-                script_path = PROJECT_DIR / "scripts/run_morning_burst.sh"
-                proc = subprocess.Popen(["/bin/zsh", str(script_path)], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            if task_id == "morning_burst":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "scripts/burst_runner.py", "morning"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Morning Power Burst (Apply & Post)"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Morning Power Burst Pipeline (PID {proc.pid})"})
             elif task_id == "evening_burst":
-                script_path = PROJECT_DIR / "scripts/run_evening_burst.sh"
-                proc = subprocess.Popen(["/bin/zsh", str(script_path)], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "scripts/burst_runner.py", "evening"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Evening Power Burst (Inbox & Follow-ups)"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Evening Power Burst Pipeline (PID {proc.pid})"})
             elif task_id == "linkedin_matched_jobs":
-                script_path = PROJECT_DIR / "scripts/run_linkedin_matched_jobs.sh"
-                proc = subprocess.Popen(["/bin/zsh", str(script_path)], cwd=str(PROJECT_DIR), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_matched_jobs_apply.py"], cwd=str(PROJECT_DIR), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.send_json({"success": True, "message": f"🚀 Launched LinkedIn Matched Jobs pipeline (PID {proc.pid})"})
             elif task_id == "followup":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "recruiter_followup_manager.py"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "recruiter_followup_manager.py"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Multi-Touch Follow-Up Engine"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Multi-Touch Follow-Up Engine (PID {proc.pid})"})
             elif task_id == "recruiter_connect":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_recruiter_connector.py", "--limit=5"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_recruiter_connector.py", "--limit=5"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "LinkedIn Recruiter Connector"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched LinkedIn Recruiter Connector (PID {proc.pid})"})
             elif task_id == "telegram_sweep":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "telegram_jobs_listener.py"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "telegram_jobs_listener.py"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Telegram Hiring Channels Scanner"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Telegram Channels Sweep (PID {proc.pid})"})
             elif task_id == "cutshort_run":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "cutshort", "--limit", "5"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "cutshort", "--limit", "5", "--yes"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Cutshort Auto-Apply Batch"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Cutshort Batch Apply (PID {proc.pid})"})
             elif task_id == "wellfound_run":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "wellfound", "--limit", "5"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "wellfound", "--limit", "5", "--yes"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Wellfound Auto-Apply Batch"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Wellfound Batch Apply (PID {proc.pid})"})
             elif task_id == "hirist_run":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "hirist", "--limit", "5"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "hirist", "--limit", "5", "--yes"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Hirist Auto-Apply Batch"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Hirist Batch Apply (PID {proc.pid})"})
             elif task_id == "indeed_run":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "indeed", "--limit", "5"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "indeed", "--limit", "5", "--yes"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Indeed Auto-Apply Batch"))
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Indeed Batch Apply (PID {proc.pid})"})
-            elif task_id:
-                res = trigger_task_run(task_id)
-                self.send_json(res)
+            elif task_id == "inbox":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "recruiter_inbox_manager.py"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                t = threading.Thread(target=_stream_process_output, args=(proc, "Recruiter Inbox Manager"))
+                t.daemon = True
+                t.start()
+                self.send_json({"success": True, "message": f"🚀 Launched Recruiter Inbox Manager (PID {proc.pid})"})
+            elif task_id == "outreach_gather":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_posts_outreach.py", "--gather", "--max-emails", "10"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                t = threading.Thread(target=_stream_process_output, args=(proc, "LinkedIn Posts Outreach Gather"))
+                t.daemon = True
+                t.start()
+                self.send_json({"success": True, "message": f"🚀 Launched Outreach Gather (PID {proc.pid})"})
+            elif task_id == "outreach_dispatch":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_posts_outreach.py", "--dispatch", "--dispatch-count", "2"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                t = threading.Thread(target=_stream_process_output, args=(proc, "LinkedIn Posts Outreach Dispatch"))
+                t.daemon = True
+                t.start()
+                self.send_json({"success": True, "message": f"🚀 Launched Outreach Dispatch (PID {proc.pid})"})
             else:
-                self.send_json({"success": False, "error": "Missing task_id"}, status=400)
+                self.send_json({"success": False, "error": f"Unknown task_id: {task_id}"}, status=400)
             return
 
         # 1b. Test Telegram Alert Notification
@@ -1055,8 +1041,9 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 cmd.extend(["--role", role])
             if visible:
                 cmd.append("--visible")
+            cmd.append("--yes")
 
-            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
             t = threading.Thread(target=_stream_process_output, args=(proc, f"Batch Apply ({portal.upper()})"))
             t.daemon = True
             t.start()
@@ -1080,7 +1067,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             if visible:
                 cmd.append("--visible")
 
-            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
             t = threading.Thread(target=_stream_process_output, args=(proc, f"Direct Apply ({job_url[:35]}...)"))
             t.daemon = True
             t.start()
@@ -1098,39 +1085,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": True, "message": "No active process to stop"})
             return
 
-        # 5. Gemini AI Text Post NLP Analyzer
-        if url_path == "/api/analyze-text":
-            post_text = body.get("text", "").strip()
-            if not post_text:
-                self.send_json({"success": False, "error": "Empty text provided"}, status=400)
-                return
-            try:
-                from core.post_analyzer import analyze_post_text
-                analysis = analyze_post_text(post_text)
-                self.send_json({"success": True, "analysis": analysis})
-            except Exception as e:
-                self.send_json({"success": False, "error": str(e)}, status=500)
-            return
-
-        # 6. Gemini AI Flyer Image Vision OCR Analyzer
-        if url_path == "/api/analyze-image":
-            image_b64 = body.get("image", "")
-            mime_type = body.get("mime_type", "image/png")
-            if not image_b64:
-                self.send_json({"success": False, "error": "Missing image data"}, status=400)
-                return
-            try:
-                if "," in image_b64:
-                    image_b64 = image_b64.split(",", 1)[1]
-                raw_bytes = base64.b64decode(image_b64)
-                from core.post_analyzer import analyze_post_image
-                analysis = analyze_post_image(raw_bytes, mime_type=mime_type)
-                self.send_json({"success": True, "analysis": analysis})
-            except Exception as e:
-                self.send_json({"success": False, "error": str(e)}, status=500)
-            return
-
-        # 7. Generate Candidate Email Draft
+        # 5. Generate Candidate Email Draft
         if url_path == "/api/generate-draft":
             company = body.get("company", "Company")
             role = body.get("role", "Frontend Engineer")
@@ -1210,8 +1165,8 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": "Direct Apply URL missing for this row"}, status=400)
                 return
 
-            cmd = [str(VENV_PYTHON), "-u", "main.py", "sheet-sync", "--row", str(row_idx)]
-            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            cmd = [str(VENV_PYTHON), "-u", "main.py", "sheet-sync", "--row", str(row_idx), "--yes"]
+            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
             t = threading.Thread(target=_stream_process_output, args=(proc, f"Apply Row #{row_idx} ({company})"))
             t.daemon = True
             t.start()
@@ -1228,13 +1183,13 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": f"Another task ({CURRENT_TASK_NAME}) is already active"}, status=409)
                 return
 
-            cmd = [str(VENV_PYTHON), "-u", "main.py", "sheet-sync", "--limit", str(limit)]
+            cmd = [str(VENV_PYTHON), "-u", "main.py", "sheet-sync", "--limit", str(limit), "--yes"]
             if role:
                 cmd.extend(["--role", role])
             if visible:
                 cmd.append("--visible")
 
-            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
             t = threading.Thread(target=_stream_process_output, args=(proc, f"Google Sheet Batch Apply ({limit} jobs)"))
             t.daemon = True
             t.start()
@@ -1270,7 +1225,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             env = os.environ.copy()
             if sys.platform == "darwin":
                 env.pop("DISPLAY", None)
-            elif "DISPLAY" not in env:
+            elif sys.platform.startswith("linux") and "DISPLAY" not in env:
                 env["DISPLAY"] = ":99"
             cmd = [str(VENV_PYTHON), "login_capture.py", site]
             try:
@@ -1348,8 +1303,9 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": "Could not parse any cookies from input"}, status=400)
                 return
 
-            out_file = PROJECT_DIR / f"session_{portal}.json"
+            out_file = resolve_session_file(portal)
             session_payload = {"cookies": cookies, "origins": []}
+            out_file.parent.mkdir(parents=True, exist_ok=True)
             with open(out_file, "w", encoding="utf-8") as f:
                 json.dump(session_payload, f, indent=2)
 
@@ -1394,13 +1350,22 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": "Invalid URL"}, status=400)
                 return
             try:
-                chrome_app = Path("/Applications/Google Chrome.app")
-                if chrome_app.exists():
-                    cmd = ["open", "-na", "Google Chrome", "--args", target_url]
-                    proc = subprocess.Popen(cmd)
-                    self.send_json({"success": True, "message": f"Opened URL in Google Chrome (PID {proc.pid})"})
+                from common.browser_factory import find_google_chrome
+                chrome = find_google_chrome()
+                pid_txt = ""
+                if os.name == "nt":
+                    if chrome:
+                        proc = subprocess.Popen([str(chrome), target_url])
+                        pid_txt = f" (PID {proc.pid})"
+                    else:
+                        os.startfile(target_url)
+                elif sys.platform == "darwin" and chrome:
+                    proc = subprocess.Popen(["open", "-na", "Google Chrome", "--args", target_url])
+                    pid_txt = f" (PID {proc.pid})"
                 else:
-                    self.send_json({"success": False, "error": "Google Chrome app not found"}, status=404)
+                    import webbrowser
+                    webbrowser.open(target_url)
+                self.send_json({"success": True, "message": f"Opened URL in browser{pid_txt}"})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status=500)
             return
@@ -1463,7 +1428,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             if visible:
                 cmd.append("--visible")
 
-            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+            proc = subprocess.Popen(cmd, cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
             t = threading.Thread(target=_stream_process_output, args=(proc, f"Intake Apply ({job_url[:35]}...)"))
             t.daemon = True
             t.start()

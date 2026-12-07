@@ -19,9 +19,10 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 from location_filter import is_india_job
+from common.paths import data_file
 
-STATE_FILE = PROJECT_DIR / ".job_alerts_seen.json"
-LOG_CSV = PROJECT_DIR / "job_alerts_log.csv"
+STATE_FILE = data_file(".job_alerts_seen.json")
+LOG_CSV = data_file("job_alerts_log.csv")
 
 # High-priority search streams targeting Abhishek Anand's core stack
 SEARCH_TARGETS = [
@@ -72,21 +73,43 @@ def save_seen_cache(seen: set):
         print(f"Error saving seen cache: {e}")
 
 
-def notify_mac(title: str, subtitle: str, message: str, sound: str = "Glass"):
-    """Triggers an instant macOS notification banner."""
-    # Sanitize inputs to prevent AppleScript injection
+def notify_desktop(title: str, subtitle: str, message: str, sound: str = "Glass"):
+    """Triggers an instant desktop notification (macOS banner or Windows balloon)."""
+    # Sanitize inputs to prevent script injection
     def clean(s):
         return s.replace('"', "'").replace('\\', '/').strip()
 
     t = clean(title)
     sub = clean(subtitle)
     msg = clean(message)
-    
-    script = f'display notification "{msg}" with title "{t}" subtitle "{sub}" sound name "{sound}"'
+
     try:
-        subprocess.run(["osascript", "-e", script], check=True, capture_output=True)
+        if sys.platform == "darwin":
+            script = f'display notification "{msg}" with title "{t}" subtitle "{sub}" sound name "{sound}"'
+            subprocess.run(["osascript", "-e", script], check=True, capture_output=True)
+        elif os.name == "nt":
+            ps = (
+                "Add-Type -AssemblyName System.Windows.Forms;"
+                "$n = New-Object System.Windows.Forms.NotifyIcon;"
+                "$n.Icon = [System.Drawing.SystemIcons]::Information;"
+                "$n.Visible = $true;"
+                f"$n.ShowBalloonTip(5000, '{t}', '{sub} - {msg}', "
+                "[System.Windows.Forms.ToolTipIcon]::Info);"
+                "Start-Sleep -Seconds 1; $n.Dispose()"
+            )
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                check=True,
+                capture_output=True,
+            )
+        else:
+            print(f"[notification] {t}: {sub} - {msg}")
     except Exception as e:
         print(f"Notification error: {e}")
+
+
+# Backwards-compatible alias for older call sites
+notify_mac = notify_desktop
 
 
 def log_job(job: dict):

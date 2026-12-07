@@ -1,0 +1,86 @@
+# ==========================================================================
+# EXAMPLE CANDIDATE PROFILE
+# Copy this file to profile.yaml and fill in your real details:
+#
+#     copy profile.example.yaml profile.yaml      (Windows)
+#     cp profile.example.yaml profile.yaml        (macOS/Linux)
+#
+# profile.yaml is git-ignored - your real details never get committed.
+# Every answer the automation gives on a form is generated from this file.
+# ==========================================================================
+
+target_roles:
+  - "React Developer"
+  - "Frontend Developer"
+  - "Frontend Engineer"
+
+first_name: "Your"
+last_name: "Name"
+full_name: "Your Name"
+phone: "+91-0000000000"
+email: "you@example.com"
+current_city: "Your City"
+
+relocate_cities: ["Bengaluru", "Hyderabad", "Pune", "Gurgaon", "Delhi", "Mumbai", "Remote"]
+preferred_locations: ["Bengaluru", "Hyderabad", "Pune", "Gurgaon", "Remote"]
+work_mode: "onsite_or_hybrid"   # onsite_or_hybrid | remote_only | flexible
+night_shift_ok: true
+weekend_ok: false
+
+# --- Experience & compensation (required) ---------------------------------
+total_experience_years: 3.5
+notice_period_days: 0
+immediately_available: true
+current_ctc_lpa: 7.0
+expected_ctc_lpa: 12.0
+ctc_disclosure_policy: "negotiable"   # negotiable | real_numbers
+highest_qualification: "B.Tech"
+certifications: []
+
+# --- Skills ---------------------------------------------------------------
+skills_primary:
+  - "React.js"
+  - "Next.js"
+  - "TypeScript"
+  - "JavaScript"
+  - "HTML5"
+  - "CSS3"
+  - "Redux"
+  - "REST APIs"
+  - "Tailwind CSS"
+  - "Git"
+skills_adjacent:
+  - "Jest"
+  - "Vite"
+  - "GraphQL"
+
+# --- Resume ---------------------------------------------------------------
+resume_file_name: "Your_Name_Resume.docx"   # must sit in the project folder
+
+# --- Apply limits ---------------------------------------------------------
+stop_after_n_applications: 10
+max_applications_per_run: 5
+job_freshness_days: 3
+pace_seconds_between_actions: 15
+browser_mode: "minimized"   # minimized | visible | headless
+max_pages_per_role: 8
+human_input_timeout_seconds: 120
+
+# --- Guardrails -----------------------------------------------------------
+company_exclude: []
+company_include_only: []
+seniority_floor_years: 0
+seniority_ceiling_years: 5
+salary_floor_lpa: null
+
+# --- Optional: headline rotation pools ------------------------------------
+naukri_headline_pool:
+  - "Frontend Developer | React.js, Next.js, TypeScript | Immediate Joiner"
+linkedin_headline_pool:
+  - "React Developer | Frontend Engineer | React.js, Next.js, TypeScript | Immediate Joiner"
+
+# --- Optional: Telegram alerts -------------------------------------------
+telegram:
+  enabled: false
+  bot_token: ""
+  chat_id: ""

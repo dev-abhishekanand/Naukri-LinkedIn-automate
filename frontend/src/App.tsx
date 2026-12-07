@@ -3,20 +3,16 @@ import CommandCenterHub from './components/CommandCenterHub';
 import AiScannerView from './components/AiScannerView';
 import DirectApplyView from './components/DirectApplyView';
 import GoogleSheetsBatchRunnerView from './components/GoogleSheetsBatchRunnerView';
-import VerifiedLedgerView from './components/VerifiedLedgerView';
 import { PhoneConnectModal } from './components/PhoneConnectModal';
 
     function App() {
-      // Phase 3 Tabs: 'hub', 'ai', 'direct', 'sheets', 'ledger'
+      // Tabs: 'hub', 'ai', 'direct', 'sheets'
       const [activeTab, setActiveTab] = useState('hub');
       const [statusData, setStatusData] = useState<any>(null);
-      const [diagData, setDiagData] = useState<any>(null);
       const [runStatus, setRunStatus] = useState<any>({ is_running: false, logs: [], task_name: '' });
       const [sheetsData, setSheetsData] = useState<any>(null);
       const [loadingSheets, setLoadingSheets] = useState(false);
-      const [interviewQuestions, setInterviewQuestions] = useState<any[]>([]);
       const [meetingsData, setMeetingsData] = useState<any[]>([]);
-      const [logModal, setLogModal] = useState({ open: false, title: '', content: '' });
       const [reloginModal, setReloginModal] = useState<{ open: boolean; site: string; portalKey?: string; command: string }>({ open: false, site: '', portalKey: '', command: '' });
       const [phoneModalOpen, setPhoneModalOpen] = useState(false);
 
@@ -39,9 +35,8 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
             if (isRunningRef.current || ecoMode === 'fast') {
               promises.push(fetch('/api/run-status').then(r => r.json()).catch(() => null));
             }
-            promises.push(fetch('/api/diagnostics').then(r => r.json()).catch(() => null));
 
-            const [sRes, rRes, dRes] = await Promise.all(promises);
+            const [sRes, rRes] = await Promise.all(promises);
             if (sRes) {
               setStatusData(sRes);
               setServerConnected(true);
@@ -49,7 +44,6 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
               setServerConnected(false);
             }
             if (rRes) setRunStatus(rRes);
-            if (dRes) setDiagData(dRes);
           } catch (e) {
             setServerConnected(false);
             console.error("Poll error:", e);
@@ -104,15 +98,8 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
         }
       }, [activeTab]);
 
-      // Fetch Interview Prep questions & Recruiter Meetings for Hub
+      // Fetch Recruiter Meetings for Hub
       useEffect(() => {
-        fetch('/api/interview-prep')
-          .then(r => r.json())
-          .then(d => {
-            if (d.success) setInterviewQuestions(d.data || []);
-          })
-          .catch(() => {});
-
         fetch('/api/recruiter-meetings')
           .then(r => r.json())
           .then(d => {
@@ -131,16 +118,6 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
           console.error(e);
         } finally {
           setLoadingSheets(false);
-        }
-      };
-
-      const viewLog = async (logName) => {
-        try {
-          const res = await fetch(`/api/log?name=${encodeURIComponent(logName)}`);
-          const text = await res.text();
-          setLogModal({ open: true, title: logName, content: text });
-        } catch (e) {
-          alert("Could not load log: " + e);
         }
       };
 
@@ -198,17 +175,6 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
                     }`} title="Click to cycle: Auto Eco (15s) -> Fast (2.5s) -> Paused">
                       <span>{ecoMode === 'auto' ? '🌱 Auto Eco' : (ecoMode === 'fast' ? '⚡ Fast (2.5s)' : '⏸️ Polling Paused')}</span>
                     </button>
-
-                    {/* Operational Phase & Night Silence Indicator */}
-                    {statusData?.operational_window && (
-                      <span className={`text-[11px] px-2.5 py-0.5 rounded-full border flex items-center gap-1 font-mono ${
-                        statusData.operational_window.is_silent
-                          ? 'bg-purple-950/40 text-purple-300 border-purple-500/40 animate-pulse'
-                          : 'bg-indigo-950/40 text-indigo-300 border-indigo-500/40'
-                      }`} title={statusData.operational_window.desc}>
-                        <span>{statusData.operational_window.label}</span>
-                      </span>
-                    )}
                   </div>
                   <p className="text-xs text-slate-400 font-mono mt-0.5">React / Frontend Engineer (3.5+ Yrs) · 0 Days Notice (Immediate) · Patna / Remote</p>
                 </div>
@@ -284,7 +250,7 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
             </div>
 
             {/* DELIVERABLE 1: TOP METRICS BAR (Live Real-Time Counters) */}
-            <div className="max-w-7xl mx-auto mt-3.5 pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="max-w-7xl mx-auto mt-3.5 pt-3 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {/* Counter 1: Applied Today (Multi-Portal Transparent Breakdown) */}
               <div className="glass-card px-3.5 py-2.5 rounded-xl border border-emerald-500/30 bg-emerald-950/20 flex items-center justify-between col-span-1 lg:col-span-1">
                 <div className="w-full">
@@ -350,30 +316,15 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
                 </button>
               </div>
 
-              {/* Counter 4: 7-Day Algorithmic Views */}
-              <div className="glass-card px-3.5 py-2.5 rounded-xl border border-cyan-500/30 bg-cyan-950/20 flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-semibold text-slate-300">👁️ 7-Day Visibility</span>
-                  </div>
-                  <div className="text-lg font-extrabold text-cyan-300 mt-0.5">
-                    {metrics.visibility?.naukri_p1_searches ?? 86} Naukri · {metrics.visibility?.linkedin_views ?? 42} LI
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    P2: {metrics.visibility?.naukri_p2_searches ?? 72} · LI Searches: {metrics.visibility?.linkedin_searches ?? 78} · Impr: {metrics.visibility?.post_impressions ?? 120}
-                  </div>
-                </div>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-mono">Audit Baseline</span>
-              </div>
             </div>
 
-            {/* Navigation Tabs (5 Phase 3 Tabs) */}
+            {/* Navigation Tabs (4 Tabs) */}
             <div className="max-w-7xl mx-auto flex items-center gap-1 mt-3 overflow-x-auto custom-scrollbar">
               <button onClick={() => setActiveTab('hub')} className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'hub' ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}>
                 <span>🛰️</span> Tab 1: Command Center &amp; Full Metrics Hub
               </button>
               <button onClick={() => setActiveTab('ai')} className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'ai' ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}>
-                <span>🧠</span> Tab 2: AI Post &amp; Flyer Scanner (Apply Now ⚡)
+                <span>🧠</span> Quick Paste &amp; Auto-Analyze
               </button>
               <button onClick={() => setActiveTab('direct')} className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'direct' ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}>
                 <span>🎯</span> Tab 3: Indeed &amp; Direct Intake (Feed / URL)
@@ -381,9 +332,6 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
               <button onClick={() => setActiveTab('sheets')} className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'sheets' ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}>
                 <span>📊</span> Tab 4: Google Sheet Batch Runner
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-300 font-mono text-[10px]">{metrics.google_sheets?.pending ?? 0} Pending</span>
-              </button>
-              <button onClick={() => setActiveTab('ledger')} className={`px-3.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 transition ${activeTab === 'ledger' ? 'bg-brand-600 text-white shadow-md shadow-brand-500/25' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}>
-                <span>📜</span> Tab 5: Verified Ledger (225 Submitted · Zero False Inflation)
               </button>
             </div>
           </header>
@@ -405,11 +353,11 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
           {/* Main Body Content */}
           <main className="flex-1 max-w-7xl mx-auto w-full p-6 space-y-6">
             {activeTab === 'hub' && (
-              <CommandCenterHub metrics={metrics} diagData={diagData} viewLog={viewLog} openRelogin={openRelogin} interviewQuestions={interviewQuestions} meetingsData={meetingsData} statusData={statusData} setActiveTab={setActiveTab} />
+              <CommandCenterHub metrics={metrics} openRelogin={openRelogin} meetingsData={meetingsData} statusData={statusData} setActiveTab={setActiveTab} />
             )}
 
             {activeTab === 'ai' && (
-              <AiScannerView runStatus={runStatus} />
+              <AiScannerView statusData={statusData} />
             )}
 
             {activeTab === 'direct' && (
@@ -419,29 +367,7 @@ import { PhoneConnectModal } from './components/PhoneConnectModal';
             {activeTab === 'sheets' && (
               <GoogleSheetsBatchRunnerView sheetsData={sheetsData} loading={loadingSheets} reload={loadSheetsData} runStatus={runStatus} />
             )}
-
-            {activeTab === 'ledger' && (
-              <VerifiedLedgerView recentApps={statusData?.recent_applications || []} metrics={metrics} />
-            )}
           </main>
-
-          {/* Log Viewer Modal */}
-          {logModal.open && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-              <div className="glass-card w-full max-w-4xl max-h-[85vh] rounded-2xl flex flex-col overflow-hidden border border-white/20 shadow-2xl">
-                <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-slate-900/60">
-                  <div className="flex items-center gap-2">
-                    <span className="text-brand-400 text-base">📄</span>
-                    <h3 className="font-mono font-semibold text-sm text-white">{logModal.title}</h3>
-                  </div>
-                  <button onClick={() => setLogModal({ open: false, title: '', content: '' })} className="text-slate-400 hover:text-white px-2 py-1 text-sm font-bold">✕</button>
-                </div>
-                <div className="p-6 overflow-y-auto custom-scrollbar flex-1 bg-slate-950 font-mono text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
-                  {logModal.content}
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Relogin Command Modal */}
           {reloginModal.open && (

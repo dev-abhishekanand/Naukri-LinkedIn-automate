@@ -22,11 +22,12 @@ class IndeedApplicant(BaseJobPortal):
         profile: Profile,
         tracker: Optional[ApplicationTracker] = None,
         headless: bool = False,
-        session_file: str = "session_indeed.json",
+        session_file: str = None,
         user_data_dir: Optional[str] = None
     ):
-        from pathlib import Path
-        default_dir = str((Path(__file__).resolve().parent.parent.parent / "chrome_profile_indeed").resolve())
+        from common.paths import browser_profile, session_file as _resolve_session_file
+        session_file = session_file or str(_resolve_session_file("indeed"))
+        user_data_dir = user_data_dir or str(browser_profile("chrome_profile_indeed"))
         super().__init__(
             profile=profile,
             tracker=tracker,

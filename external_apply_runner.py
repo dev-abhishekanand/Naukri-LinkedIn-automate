@@ -670,8 +670,9 @@ def run_external_applier(batch_size: int = 5, timeout_seconds: int = 60, dry_run
 
     print(f"\nStarting External Apply Runner (Batch size: {len(jobs)}, Manual Timeout: {timeout_seconds}s)...")
 
-    session_naukri = Path("session_naukri.json")
-    session_linkedin = Path("session_linkedin.json")
+    from common.paths import session_file as _resolve_session_file
+    session_naukri = _resolve_session_file("naukri")
+    session_linkedin = _resolve_session_file("linkedin")
     storage_state = str(session_naukri) if session_naukri.exists() else None
 
     processed_count = 0

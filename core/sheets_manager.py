@@ -21,11 +21,13 @@ from typing import Dict, Any, List, Optional, Tuple
 import gspread
 from google.oauth2.service_account import Credentials
 
+from common.paths import data_file
+
 logger = logging.getLogger(__name__)
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-STATUS_CACHE_FILE = PROJECT_DIR / "google_sheets_status.json"
-APPLICATIONS_LOG = PROJECT_DIR / "applications_log.csv"
+STATUS_CACHE_FILE = data_file("google_sheets_status.json")
+APPLICATIONS_LOG = data_file("applications_log.csv")
 
 # Credentials candidates in order of priority
 CREDENTIALS_CANDIDATES = [

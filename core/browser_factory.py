@@ -6,20 +6,30 @@ persistent session loading, and human-like typing and clicking delays.
 """
 import time
 import random
+import sys
 from pathlib import Path
 from typing import Optional, Tuple
 from playwright.sync_api import sync_playwright, Browser, BrowserContext, Page, Locator
 from playwright_stealth import Stealth
 
+if sys.platform == "win32":
+    _PLATFORM_TOKEN = "Windows NT 10.0; Win64; x64"
+elif sys.platform == "darwin":
+    _PLATFORM_TOKEN = "Macintosh; Intel Mac OS X 10_15_7"
+else:
+    _PLATFORM_TOKEN = "X11; Linux x86_64"
+
 DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    f"Mozilla/5.0 ({_PLATFORM_TOKEN}) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
 )
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 PRIMARY_PROFILE_EMAIL = "abhishek.anand.7601@gmail.com"
-DEFAULT_PROFILE_DIR = BASE_DIR / "chrome_profile_abhishek_anand_7601"
-DEFAULT_SESSION_FILE = BASE_DIR / "session_abhishek_anand_7601.json"
+from common.paths import browser_profile, session_file
+
+DEFAULT_PROFILE_DIR = browser_profile("chrome_profile_abhishek_anand_7601")
+DEFAULT_SESSION_FILE = session_file("abhishek_anand_7601")
 
 
 def get_profile_paths(email: Optional[str] = None) -> Tuple[Path, Path]:
@@ -32,8 +42,7 @@ def get_profile_paths(email: Optional[str] = None) -> Tuple[Path, Path]:
         return DEFAULT_PROFILE_DIR, DEFAULT_SESSION_FILE
     import re
     safe_name = re.sub(r"[^a-zA-Z0-9]", "_", email.strip().lower())
-    return BASE_DIR / f"chrome_profile_{safe_name}", BASE_DIR / f"session_{safe_name}.json"
-
+    return browser_profile(f"chrome_profile_{safe_name}"), session_file(safe_name)
 
 class BrowserSession:
     def __init__(
@@ -99,7 +108,7 @@ class BrowserSession:
             cookie_sources = []
             if self.session_file and Path(self.session_file).exists():
                 cookie_sources.append(Path(self.session_file))
-            cookie_sources.extend([DEFAULT_SESSION_FILE, BASE_DIR / "session_naukri.json", BASE_DIR / "session_universal_ats.json"])
+            cookie_sources.extend([DEFAULT_SESSION_FILE, session_file("naukri"), session_file("universal_ats")])
             for c_src in cookie_sources:
                 if c_src.exists():
                     try:

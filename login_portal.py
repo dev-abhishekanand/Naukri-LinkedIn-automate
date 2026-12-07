@@ -26,6 +26,7 @@ from common.browser_factory import (
     launch_chrome_persistent_context,
     get_browser_channel
 )
+from common.paths import browser_profile, session_file, RUNTIME_DIR, BROWSER_PROFILES_DIR
 from verify_all_portals import verify_all, print_report, PORTALS
 
 LOGIN_URLS = {
@@ -52,29 +53,30 @@ SESSION_FILES = {
 
 
 def backup_and_clean_all():
-    """Backs up all existing session files to archive_sessions_backup/ and removes them."""
-    backup_dir = PROJECT_DIR / "archive_sessions_backup"
-    backup_dir.mkdir(exist_ok=True)
-    
+    """Backs up all existing session files to runtime/archive_sessions_backup/ and removes them."""
+    backup_dir = RUNTIME_DIR / "archive_sessions_backup"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+
     cleaned = 0
     for key, fname in SESSION_FILES.items():
-        src = PROJECT_DIR / fname
+        src = session_file(key)
         if src.exists():
             dst = backup_dir / f"{src.stem}_{int(time.time())}.json"
             shutil.copy2(src, dst)
             src.unlink()
             cleaned += 1
             print(f"  ✓ Archived & cleared: {fname}")
-            
+
     # Also clean profile locks
-    for p_dir in PROJECT_DIR.glob("chrome_profile_*"):
-        if p_dir.is_dir():
-            lock = p_dir / "SingletonLock"
-            if lock.exists():
-                try:
-                    lock.unlink()
-                except Exception:
-                    pass
+    for base in (PROJECT_DIR, BROWSER_PROFILES_DIR):
+        for p_dir in base.glob("chrome_profile_*"):
+            if p_dir.is_dir():
+                lock = p_dir / "SingletonLock"
+                if lock.exists():
+                    try:
+                        lock.unlink()
+                    except Exception:
+                        pass
 
     print(f"\n[✓] Successfully cleaned {cleaned} old session files. Ready for fresh authentication!\n")
 
@@ -83,7 +85,7 @@ def clean_single(portal_key: str):
     """Clears a single portal session."""
     fname = SESSION_FILES.get(portal_key)
     if fname:
-        p = PROJECT_DIR / fname
+        p = session_file(portal_key)
         if p.exists():
             p.unlink()
             print(f"  ✓ Removed old session file: {fname}")
@@ -95,13 +97,13 @@ def run_login(portal_key: str):
         print(f"Error: Unknown portal '{portal_key}'")
         return
 
-    session_file = PROJECT_DIR / SESSION_FILES[portal_key]
-    
-    # Remove old session
-    if session_file.exists():
-        session_file.unlink()
+    session_path = session_file(portal_key)
 
-    profile_dir = PROJECT_DIR / f"chrome_profile_{portal_key}"
+    # Remove old session
+    if session_path.exists():
+        session_path.unlink()
+
+    profile_dir = browser_profile(f"chrome_profile_{portal_key}")
     profile_dir.mkdir(parents=True, exist_ok=True)
 
     # Clean stale lock

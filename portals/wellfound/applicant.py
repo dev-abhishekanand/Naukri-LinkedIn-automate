@@ -21,9 +21,11 @@ class WellfoundApplicant(BaseJobPortal):
         profile: Profile,
         tracker: Optional[ApplicationTracker] = None,
         headless: bool = False,
-        session_file: str = "session_wellfound.json",
+        session_file: str = None,
         user_data_dir: Optional[str] = None
     ):
+        from common.paths import session_file as _resolve_session_file
+        session_file = session_file or str(_resolve_session_file("wellfound"))
         super().__init__(
             profile=profile,
             tracker=tracker,

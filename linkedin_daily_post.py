@@ -31,7 +31,8 @@ from common import gemini
 from common import groq_llm
 
 HISTORY_FILE = "linkedin_posts_history.json"
-SESSION_FILE = "session_linkedin.json"
+from common.paths import session_file as _resolve_session_file
+SESSION_FILE = str(_resolve_session_file("linkedin"))
 FEED_URL = "https://www.linkedin.com/feed/"
 
 # 60+ Curated Deep-Dive Frontend & React Domain Topics

@@ -19,7 +19,8 @@ logger = logging.getLogger(__name__)
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 MASTER_DOCX = PROJECT_DIR / "Abhishek_Anand_Resume.docx"
 MASTER_PDF = PROJECT_DIR / "Abhishek_Anand_Resume.pdf"
-GENERATED_DIR = PROJECT_DIR / "generated"
+from common.paths import generated_dir
+GENERATED_DIR = generated_dir()
 
 
 class ATSEngine:

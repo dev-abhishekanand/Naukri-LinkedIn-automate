@@ -52,7 +52,8 @@ def close_modal(page):
         pass
 
 
-SESSION_FILE = "session_linkedin.json"
+from common.paths import session_file as _resolve_session_file
+SESSION_FILE = str(_resolve_session_file("linkedin"))
 LOG_FILE = "applications_log.csv"
 EXTERNAL_LOG_FILE = "external_jobs.csv"
 

@@ -20,10 +20,38 @@ import sys
 import argparse
 from pathlib import Path
 
+# Windows pipes default to cp1252; force UTF-8 so emoji log output never crashes.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 from common.profile import Profile
+from common.paths import data_file, session_file as resolve_session_file
 from core.tracker import ApplicationTracker
 from core.question_solver import QuestionSolver
+from core.apply_limits import resolve_apply_limit
+from core import review_queue
 from portals.registry import get_portal_class_by_name, get_portal_class_by_url, detect_portal_from_url
+
+
+def _apply_limit_cap(requested: int, profile_data: dict) -> int:
+    """Applies the hard max_applications_per_run ceiling and reports when it bites."""
+    effective = resolve_apply_limit(requested, profile_data)
+    if effective < requested:
+        print(f"[CAP] max_applications_per_run ceiling lowered the limit: {requested} -> {effective}")
+    return effective
+
+
+def _confirm_submission_start(args) -> bool:
+    """Requires an explicit 'yes' before a batch starts submitting unless --yes was passed."""
+    if getattr(args, "yes", False):
+        return True
+    if sys.stdin is None or not sys.stdin.isatty():
+        print("[ABORT] No interactive terminal for confirmation. Re-run with --yes to start submitting.")
+        return False
+    return input("Type 'yes' to start: ").strip().lower() == "yes"
 
 
 def command_apply(args):
@@ -43,7 +71,7 @@ def command_apply(args):
 
     headless = not args.visible
     portal_name = detect_portal_from_url(url) or "instahyre"
-    session_file = f"session_{portal_name}.json"
+    session_file = str(resolve_session_file(portal_name))
     applicant = portal_cls(
         profile=profile,
         tracker=tracker,
@@ -61,6 +89,19 @@ def command_apply(args):
         if result.get("reason"):
             print(f"Reason   : {result.get('reason')}")
         print("===================================================\n")
+
+        if review_queue.needs_human_review(result.get("status")):
+            queued = review_queue.enqueue({
+                "platform": portal_name,
+                "job_id": result.get("job_id", ""),
+                "title": result.get("title", ""),
+                "company": result.get("company", ""),
+                "url": result.get("url") or url,
+                "status": result.get("status", ""),
+                "reason": result.get("reason", ""),
+            })
+            if queued:
+                print(f"[Review Queue] Queued for human review as {queued['id']}.\n")
     finally:
         applicant.close_session()
 
@@ -76,7 +117,7 @@ def command_run(args):
     tracker = ApplicationTracker()
     headless = not args.visible
 
-    session_file = f"session_{portal_name}.json"
+    session_file = str(resolve_session_file(portal_name))
     if not Path(session_file).exists():
         print(f"\n[AUTH ERROR] No active session file '{session_file}' found!")
         print(f"Run 'python login_capture.py {portal_name}' to authenticate before running auto-apply.\n")
@@ -90,7 +131,8 @@ def command_run(args):
     )
 
     roles = [args.role] if args.role else profile.data.get("target_roles", ["React Developer"])
-    limit = args.limit or profile.data.get("stop_after_n_applications", 10)
+    requested_limit = args.limit or profile.data.get("stop_after_n_applications", 10)
+    limit = _apply_limit_cap(requested_limit, profile.data)
     freshness = args.freshness or profile.data.get("job_freshness_days", 3)
     location = args.location or "India"
 
@@ -99,7 +141,7 @@ def command_run(args):
         from common.power_manager import get_power_status
         power = get_power_status()
         if power.get("is_low_battery"):
-            print(f"\n[BATTERY SAVER] 🛑 Mac is running on low battery ({power.get('battery_percent')}%).")
+            print(f"\n[BATTERY SAVER] 🛑 Device is running on low battery ({power.get('battery_percent')}%).")
             print("Auto-apply paused to prevent device shutdown. Plug in AC power to resume batch apply.\n")
             sys.exit(0)
         elif power.get("should_throttle") and limit > 2:
@@ -118,8 +160,14 @@ def command_run(args):
     print(f"  Browser    : {'Visible' if args.visible else 'Headless'}")
     print(f"=======================================================\n")
 
+    if not _confirm_submission_start(args):
+        print("\n[ABORT] Submission cancelled. No applications were submitted.\n")
+        applicant.close_session()
+        return
+
     try:
         total_applied = 0
+        all_results = []
         if portal_name == "instahyre":
             # Instahyre presents a unified recommended opportunities feed
             role_filter = args.role if args.role else ""
@@ -129,6 +177,7 @@ def command_run(args):
                 limit=limit,
                 freshness_days=freshness
             )
+            all_results.extend(results)
             total_applied = sum(1 for r in results if r.get("status") == "APPLIED")
         else:
             for role in roles:
@@ -141,10 +190,36 @@ def command_run(args):
                     limit=remaining,
                     freshness_days=freshness
                 )
+                all_results.extend(results)
                 applied_in_role = sum(1 for r in results if r.get("status") == "APPLIED")
                 total_applied += applied_in_role
 
+        queued_for_review = 0
+        for result in all_results:
+            if review_queue.needs_human_review(result.get("status")):
+                queued = review_queue.enqueue({
+                    "platform": portal_name,
+                    "job_id": result.get("job_id", ""),
+                    "title": result.get("title", ""),
+                    "company": result.get("company", ""),
+                    "url": result.get("url", ""),
+                    "status": result.get("status", ""),
+                    "reason": result.get("reason", ""),
+                })
+                if queued:
+                    queued_for_review += 1
+
+        already_tracked = sum(
+            1 for r in all_results
+            if r.get("status") in ("ALREADY_APPLIED", "ALREADY_PROCESSED")
+        )
+
         print(f"\n[Done] Run completed! Successfully applied to {total_applied} jobs.")
+        print(
+            f"[Summary] {total_applied} applications submitted, "
+            f"{queued_for_review} queued for review, "
+            f"{already_tracked} already tracked."
+        )
     except PermissionError as pe:
         print(f"\n[AUTH ERROR] {pe}")
         sys.exit(1)
@@ -206,7 +281,8 @@ def command_sheet_sync(args):
 
     sheet_id = args.sheet_id or "15EFmeEcqtEJNqYDSYdL755534yc9RHqIsiIm7COa94I"
     tab_name = args.tab or "Apply Yourself"
-    limit = args.limit or 1
+    profile = Profile.load()
+    limit = _apply_limit_cap(args.limit or 1, profile.data)
     visible = args.visible
 
     print(f"\n=======================================================")
@@ -225,13 +301,12 @@ def command_sheet_sync(args):
     print(f"Fetched {len(jobs)} rows from Google Sheet.")
     print(f"Stats: {res.get('stats')}")
 
-    profile = Profile.load()
     tracker = ApplicationTracker()
     applicant = UniversalATSApplicant(
         profile=profile,
         tracker=tracker,
         headless=not visible,
-        session_file="session_universal_ats.json"
+        session_file=str(resolve_session_file("universal_ats"))
     )
 
     # Filter pending jobs (or match single row if specified)
@@ -259,7 +334,7 @@ def command_sheet_sync(args):
         return
 
     if getattr(args, "all", False):
-        limit = len(pending_jobs)
+        limit = _apply_limit_cap(len(pending_jobs), profile.data)
 
     if getattr(args, "random", False):
         import random
@@ -268,6 +343,11 @@ def command_sheet_sync(args):
         to_process = pending_jobs[:limit]
 
     print(f"Queue prepared: {len(to_process)} fresh job(s) ready.\n")
+
+    if not _confirm_submission_start(args):
+        print("\n[ABORT] Submission cancelled. No applications were submitted.\n")
+        applicant.close_session()
+        return
 
     applied_jobs = []
     unapplied_jobs = []
@@ -322,6 +402,17 @@ def command_sheet_sync(args):
                     tailored_resume_path=tailored_resume
                 )
 
+                if review_queue.needs_human_review(final_status):
+                    review_queue.enqueue({
+                        "platform": applicant.portal_name,
+                        "job_id": applicant.extract_job_id(url),
+                        "title": title,
+                        "company": company,
+                        "url": url,
+                        "status": final_status,
+                        "reason": reason,
+                    })
+
                 if final_status in ("APPLIED", "SUCCESS"):
                     applied_jobs.append({
                         "company": company,
@@ -351,6 +442,15 @@ def command_sheet_sync(args):
                     company=company,
                     job_title=title
                 )
+                review_queue.enqueue({
+                    "platform": applicant.portal_name,
+                    "job_id": applicant.extract_job_id(url),
+                    "title": title,
+                    "company": company,
+                    "url": url,
+                    "status": "REVIEW_REQUIRED",
+                    "reason": err_msg,
+                })
                 unapplied_jobs.append({
                     "company": company,
                     "title": title,
@@ -380,7 +480,7 @@ def command_sheet_sync(args):
         "unapplied_jobs": unapplied_jobs,
         "message": f"{len(unapplied_jobs)} jobs left for apply. Just go and apply yourself!" if unapplied_jobs else "All processed jobs were successfully applied!"
     }
-    outcome_file = PROJECT_DIR / "sheet_batch_outcome.json"
+    outcome_file = data_file("sheet_batch_outcome.json")
     try:
         with open(outcome_file, "w", encoding="utf-8") as f:
             json.dump(batch_outcome, f, indent=2)
@@ -407,6 +507,38 @@ def command_sheet_sync(args):
     print("✅ Batch execution completed. All statuses updated in Application History.")
 
 
+def command_review(args):
+    action = getattr(args, "review_action", None) or "list"
+
+    if action == "list":
+        pending = review_queue.list_pending()
+        if not pending:
+            print("\nReview queue is empty.\n")
+            return
+        print(f"\n================ Review Queue ({len(pending)} pending) ================")
+        for entry in pending:
+            print(f"[{entry['id']}] {entry.get('platform') or 'unknown'} | {entry.get('title') or 'Untitled'} @ {entry.get('company') or 'Unknown'}")
+            print(f"    Status: {entry.get('status') or '-'}")
+            if entry.get("reason"):
+                print(f"    Reason: {entry['reason']}")
+            if entry.get("url"):
+                print(f"    URL   : {entry['url']}")
+        print("=====================================================================\n")
+        return
+
+    entry_id = args.entry_id
+    if action == "approve":
+        if review_queue.approve(entry_id):
+            print(f"[Review Queue] Approved {entry_id}. Retry or pursue this job manually; nothing was submitted.")
+        else:
+            print(f"[Review Queue] No entry found with id {entry_id}.")
+    elif action == "reject":
+        if review_queue.reject(entry_id):
+            print(f"[Review Queue] Rejected {entry_id}. It will not be pursued.")
+        else:
+            print(f"[Review Queue] No entry found with id {entry_id}.")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Unified Job Application Automation System (Indeed, Instahyre, etc.)"
@@ -428,6 +560,7 @@ def main():
     sheet_parser.add_argument("--role", help="Filter by job role keyword (e.g. 'React Developer')")
     sheet_parser.add_argument("--random", action="store_true", help="Sample random jobs from matching pending list")
     sheet_parser.add_argument("--visible", action="store_true", help="Launch visible browser window")
+    sheet_parser.add_argument("--yes", action="store_true", help="Skip the confirmation prompt before submitting")
 
     # Run command
     run_parser = subparsers.add_parser("run", help="Run automated search and apply on a portal")
@@ -437,6 +570,16 @@ def main():
     run_parser.add_argument("--limit", type=int, help="Maximum number of applications to submit")
     run_parser.add_argument("--freshness", type=int, help="Job freshness in days (e.g. 1, 3, 7)")
     run_parser.add_argument("--visible", action="store_true", help="Launch visible browser window")
+    run_parser.add_argument("--yes", action="store_true", help="Skip the confirmation prompt before submitting")
+
+    # Review queue command
+    review_parser = subparsers.add_parser("review", help="Inspect and triage the human review queue")
+    review_subparsers = review_parser.add_subparsers(dest="review_action", help="Review queue action")
+    review_subparsers.add_parser("list", help="List pending review entries")
+    review_approve_parser = review_subparsers.add_parser("approve", help="Approve an entry for manual retry")
+    review_approve_parser.add_argument("entry_id", help="Review entry id")
+    review_reject_parser = review_subparsers.add_parser("reject", help="Reject an entry")
+    review_reject_parser.add_argument("entry_id", help="Review entry id")
 
     # Status command
     subparsers.add_parser("status", help="Show application history summary")
@@ -456,6 +599,8 @@ def main():
         command_status(args)
     elif args.subcommand == "test-solver":
         command_test_solver(args)
+    elif args.subcommand == "review":
+        command_review(args)
     else:
         parser.print_help()
 

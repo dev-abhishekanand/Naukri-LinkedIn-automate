@@ -1,5 +1,12 @@
 # Secrets
 .env
+google_sheets_credentials.json
+*-sheets-integration-*.json
+
+# Local candidate profiles (use profile.example.yaml as the template)
+profile.yaml
+profile_secondary.yaml
+profile_tertiary.yaml
 
 # Python virtual environment
 .venv/
@@ -17,6 +24,7 @@ session_chrome_*/
 applications_log.csv
 external_jobs.csv
 learned_answers.json
+review_queue.json
 
 # Local resume
 Abhishek_Anand_Resume.docx
@@ -49,9 +57,12 @@ cloud_bundle.zip
 # Generated job-specific resumes
 generated/
 
-# Scheduler runtime
+# Scheduler runtime (legacy location)
 scheduler_logs/
 .scheduler.lock/
+
+# Centralized runtime artifacts: sessions, browser profiles, logs, data
+runtime/
 sheet1_backup.json
 
 # Temporary screenshots and diagnostic dumps

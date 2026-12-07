@@ -3,6 +3,9 @@ import json
 import urllib.parse
 from playwright.sync_api import sync_playwright
 from common.browser_factory import launch_chrome_browser
+from common.paths import session_file as _resolve_session_file
+
+LINKEDIN_SESSION = str(_resolve_session_file("linkedin"))
 
 # Define the target job alerts with their exact query parameters
 ALERTS_CONFIG = [
@@ -73,7 +76,7 @@ def setup_alerts():
         # Launch visible browser so if login is needed, user can enter password
         browser = launch_chrome_browser(p, headless=False, slow_mo=100)
         context = browser.new_context(
-            storage_state="session_linkedin.json",
+            storage_state=LINKEDIN_SESSION,
             user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
             viewport={"width": 1280, "height": 850}
         )
@@ -113,8 +116,8 @@ def setup_alerts():
                 browser.close()
                 return
                 
-            print("✓ Sign-in confirmed! 'li_at' cookie verified. Updating session_linkedin.json...")
-            context.storage_state(path="session_linkedin.json")
+            print("✓ Sign-in confirmed! 'li_at' cookie verified. Updating saved LinkedIn session...")
+            context.storage_state(path=LINKEDIN_SESSION)
             time.sleep(2)
         else:
             print("✓ Confirmed logged in with valid 'li_at' session!")
@@ -192,7 +195,7 @@ def setup_alerts():
         for name, status, url in results:
             print(f"  • {name}: {status}")
 
-        context.storage_state(path="session_linkedin.json")
+        context.storage_state(path=LINKEDIN_SESSION)
         time.sleep(2)
         browser.close()
         print("\nFinished!")

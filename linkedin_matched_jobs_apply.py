@@ -40,11 +40,13 @@ from google_sheets_logger import (
     external_job_url_exists,
 )
 
-SESSION_FILE = PROJECT_DIR / "session_linkedin.json"
-STATE_FILE = PROJECT_DIR / ".linkedin_matched_jobs_processed.json"
-SUMMARY_FILE = PROJECT_DIR / "linkedin_matched_jobs_summary.json"
-APPLICATIONS_LOG = PROJECT_DIR / "applications_log.csv"
-EXTERNAL_LOG = PROJECT_DIR / "external_jobs.csv"
+from common.paths import data_file, generated_dir, session_file as _resolve_session_file
+
+SESSION_FILE = _resolve_session_file("linkedin")
+STATE_FILE = data_file(".linkedin_matched_jobs_processed.json")
+SUMMARY_FILE = data_file("linkedin_matched_jobs_summary.json")
+APPLICATIONS_LOG = data_file("applications_log.csv")
+EXTERNAL_LOG = data_file("external_jobs.csv")
 
 STOP_PHRASES = [
     "easy apply limit", "unusual activity", "verify it's you",
@@ -578,7 +580,7 @@ def run_matched_jobs_pipeline(
                 safe_title = re.sub(r'[^A-Za-z0-9]+', '_', title)[:30]
                 safe_comp = re.sub(r'[^A-Za-z0-9]+', '_', company)[:20]
                 out_resume_path = str(PROJECT_DIR / f"generated/Abhishek_Anand_{safe_comp}_{safe_title}_{job_id}.docx")
-                os.makedirs(PROJECT_DIR / "generated", exist_ok=True)
+                os.makedirs(generated_dir(), exist_ok=True)
 
                 tailored_resume_path = out_resume_path
                 try:

@@ -34,7 +34,8 @@ from google_sheets_logger import (
 )
 from location_filter import is_india_job
 
-SESSION_FILE = "session_linkedin.json"
+from common.paths import session_file as _resolve_session_file
+SESSION_FILE = str(_resolve_session_file("linkedin"))
 OUTREACH_LOG_FILE = "outreach_log.csv"
 OUTREACH_QUEUE_FILE = "outreach_queue.json"
 MAX_DAILY_EMAILS = 10

@@ -30,7 +30,8 @@ from common.linkedin_referral_helper import (
     extract_first_name
 )
 
-SESSION_FILE = Path("session_linkedin.json")
+from common.paths import session_file as _resolve_session_file
+SESSION_FILE = _resolve_session_file("linkedin")
 QUEUE_FILE = Path("outreach_queue.json")
 OUTREACH_LOG = Path("outreach_log.csv")
 

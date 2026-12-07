@@ -49,13 +49,15 @@ def main():
 
     site = args.site
     url = SITES[site]
-    out_path = args.out or f"session_{site}.json"
+    from common.paths import browser_profile, session_file
+
+    out_path = args.out or str(session_file(site))
 
     with sync_playwright() as p:
         channel = get_browser_channel()
         print(f"\n[+] Launching {'Official Google Chrome' if channel == 'chrome' else 'Chromium'} for authentication capture on {site.upper()}...")
         
-        profile_dir = Path(f"chrome_profile_{site}").resolve()
+        profile_dir = browser_profile(f"chrome_profile_{site}").resolve()
         profile_dir.mkdir(parents=True, exist_ok=True)
         context = launch_chrome_persistent_context(p, user_data_dir=profile_dir, headless=False)
         page = context.pages[0] if context.pages else context.new_page()

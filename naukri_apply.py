@@ -29,10 +29,12 @@ from common.human_input import ask_user
 from common.ats_pipeline import prepare_tailored_resume
 from google_sheets_logger import append_applied_job, append_external_job, append_tailored_job, external_job_url_exists
 
-SESSION_FILE = "session_naukri.json"
-LOG_FILE = "applications_log.csv"
-EXTERNAL_LOG_FILE = "external_jobs.csv"
-PROCESSED_JOBS_FILE = "processed_jobs.csv"
+from common.paths import data_file, session_file as _resolve_session_file
+
+SESSION_FILE = str(_resolve_session_file("naukri"))
+LOG_FILE = data_file("applications_log.csv")
+EXTERNAL_LOG_FILE = data_file("external_jobs.csv")
+PROCESSED_JOBS_FILE = data_file("processed_jobs.csv")
 
 def record_processed_job(card: dict, status: str):
     new_file = not Path(PROCESSED_JOBS_FILE).exists() or Path(PROCESSED_JOBS_FILE).stat().st_size == 0
@@ -976,11 +978,12 @@ def _fill_freetext(page, text: str):
 
 def run(
     unattended: bool = False,
-    session_file: str = "session_naukri.json",
+    session_file: str = None,
     profile_path: str = "profile.yaml",
     account_name: str = "primary",
     max_applications: int = None,
 ):
+    session_file = session_file or str(_resolve_session_file("naukri"))
     session_p = Path(session_file)
     if not session_p.is_absolute():
         session_p = Path(__file__).resolve().parent / session_file
@@ -1358,7 +1361,7 @@ def run(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Naukri auto-apply bot")
     parser.add_argument("--unattended", action="store_true", help="Run without human intervention; skip questions requiring human input")
-    parser.add_argument("--session", default="session_naukri.json", help="Path to session JSON file")
+    parser.add_argument("--session", default=None, help="Path to session JSON file (default: runtime session for Naukri)")
     parser.add_argument("--profile", default="profile.yaml", help="Path to profile YAML file")
     parser.add_argument("--account", default="primary", help="Account identifier (primary or secondary)")
     parser.add_argument("--limit", type=int, default=None, help="Maximum applications per run (default: 50 from profile)")

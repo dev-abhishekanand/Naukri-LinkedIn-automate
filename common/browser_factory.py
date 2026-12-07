@@ -2,9 +2,10 @@
 from __future__ import annotations
 """
 Unified Browser Factory for Google Chrome Automation
-Launches official Google Chrome (/Applications/Google Chrome.app) using Playwright channel="chrome".
-Ensures anti-bot stealth flags, proper user agents, and safe isolation so personal Chrome windows
-never conflict or trigger 'SingletonLock' reopening errors.
+Launches official Google Chrome using Playwright channel="chrome" on macOS,
+Windows and Linux (falls back to bundled Chromium when Chrome is absent).
+Ensures anti-bot stealth flags, proper user agents, and safe isolation so personal
+Chrome windows never conflict or trigger profile lock reopening errors.
 """
 
 import os
@@ -12,12 +13,47 @@ import sys
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Union
 
-CHROME_APP_PATH = Path("/Applications/Google Chrome.app")
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 
-# Persistent Google Chrome Profile directories for automation
-CHROME_PROFILE_PRIMARY = PROJECT_DIR / "session_chrome_primary"
-CHROME_PROFILE_SECONDARY = PROJECT_DIR / "session_chrome_secondary"
+
+def _chrome_install_candidates() -> List[Path]:
+    """Returns the well-known Google Chrome install locations for this OS."""
+    if sys.platform == "win32":
+        roots = [
+            os.environ.get("PROGRAMFILES"),
+            os.environ.get("PROGRAMFILES(X86)"),
+            os.environ.get("LOCALAPPDATA"),
+        ]
+        return [
+            Path(root) / "Google" / "Chrome" / "Application" / "chrome.exe"
+            for root in roots
+            if root
+        ]
+    if sys.platform == "darwin":
+        return [Path("/Applications/Google Chrome.app")]
+    return [
+        Path("/usr/bin/google-chrome"),
+        Path("/usr/bin/google-chrome-stable"),
+        Path("/opt/google/chrome/chrome"),
+    ]
+
+
+def find_google_chrome() -> Optional[Path]:
+    """Returns the Google Chrome executable/app path if installed, else None."""
+    for candidate in _chrome_install_candidates():
+        if candidate.exists():
+            return candidate
+    return None
+
+
+# Backwards-compatible constant (first candidate on this platform)
+CHROME_APP_PATH = _chrome_install_candidates()[0]
+
+# Persistent Google Chrome Profile directories for automation (runtime/)
+from common.paths import browser_profile
+
+CHROME_PROFILE_PRIMARY = browser_profile("session_chrome_primary")
+CHROME_PROFILE_SECONDARY = browser_profile("session_chrome_secondary")
 
 DEFAULT_CHROME_ARGS = [
     "--no-sandbox",
@@ -29,12 +65,21 @@ DEFAULT_CHROME_ARGS = [
     "--password-store=basic",
 ]
 
-DEFAULT_STEALTH_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+DEFAULT_STEALTH_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+) if sys.platform == "win32" else (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+) if sys.platform == "darwin" else (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+)
 
 
 def is_google_chrome_installed() -> bool:
     """Checks if official Google Chrome is installed on the host system."""
-    return CHROME_APP_PATH.exists()
+    return find_google_chrome() is not None
 
 
 def get_browser_channel() -> Optional[str]:
@@ -88,7 +133,7 @@ def launch_chrome_browser(
 def create_stealth_context(browser, storage_state: Optional[str | Path] = None, **kwargs):
     """
     Creates a Playwright browser context with authentic desktop Chrome headers,
-    Macintosh User-Agent, and realistic viewport to pass Akamai/Cloudflare bot detection.
+    a platform-appropriate User-Agent, and realistic viewport to pass bot detection.
     """
     ctx_kwargs = {
         "user_agent": DEFAULT_STEALTH_USER_AGENT,

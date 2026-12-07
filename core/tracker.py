@@ -8,9 +8,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-APPLICATIONS_LOG = Path("applications_log.csv")
-EXTERNAL_LOG = Path("external_jobs.csv")
-PROCESSED_LOG = Path("processed_jobs.csv")
+from common.paths import data_file
+
+APPLICATIONS_LOG = data_file("applications_log.csv")
+EXTERNAL_LOG = data_file("external_jobs.csv")
+PROCESSED_LOG = data_file("processed_jobs.csv")
 
 
 class ApplicationTracker:
@@ -18,6 +20,9 @@ class ApplicationTracker:
         self._init_files()
 
     def _init_files(self):
+        for log_path in (APPLICATIONS_LOG, EXTERNAL_LOG, PROCESSED_LOG):
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+
         if not APPLICATIONS_LOG.exists() or APPLICATIONS_LOG.stat().st_size == 0:
             with APPLICATIONS_LOG.open("w", newline="") as f:
                 writer = csv.writer(f)

@@ -70,7 +70,8 @@ PORTALS = {
 
 
 def check_portal(key: str, conf: dict) -> dict:
-    session_file = PROJECT_DIR / conf["file"]
+    from common.paths import session_path
+    session_file = session_path(conf["file"])
     if not session_file.exists():
         return {
             "key": key,

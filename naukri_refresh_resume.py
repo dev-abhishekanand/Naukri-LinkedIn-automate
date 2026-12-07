@@ -24,9 +24,11 @@ from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.profile import Profile
 
-SESSION_FILE = "session_naukri.json"
+from common.paths import data_file, session_file as _resolve_session_file
+
+SESSION_FILE = str(_resolve_session_file("naukri"))
 PROFILE_URL = "https://www.naukri.com/mnjuser/profile"
-LOG_FILE = "applications_log.csv"
+LOG_FILE = data_file("applications_log.csv")
 ATTACH_SELECTOR = "#attachCV"
 RESUME_NAME_SELECTOR = ".resume-name-inline, .resumeName"
 

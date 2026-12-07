@@ -40,9 +40,11 @@ from common.browser_factory import launch_chrome_browser, create_stealth_context
 from pathlib import Path
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+from common.paths import log_dir, session_file as _resolve_session_file
+
 PROFILE_YAML = os.path.join(BASE_DIR, "profile.yaml")
-SESSION_FILE = os.path.join(BASE_DIR, "session_naukri.json")
-LOG_DIR = os.path.join(BASE_DIR, "scheduler_logs")
+SESSION_FILE = str(_resolve_session_file("naukri"))
+LOG_DIR = str(log_dir())
 PROFILE_URL = "https://www.naukri.com/mnjuser/profile"
 
 

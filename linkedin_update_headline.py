@@ -24,7 +24,8 @@ from common.browser_factory import launch_chrome_browser
 
 from common.profile import Profile
 
-SESSION_FILE = "session_linkedin.json"
+from common.paths import session_file as _resolve_session_file
+SESSION_FILE = str(_resolve_session_file("linkedin"))
 INTRO_EDIT_URL = "https://www.linkedin.com/in/abhishekreactdeveloper/edit/intro/"
 LOG_FILE = "applications_log.csv"
 

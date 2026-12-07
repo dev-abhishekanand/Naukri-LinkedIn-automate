@@ -23,9 +23,11 @@ from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.profile import Profile
 
-SESSION_FILE = "session_naukri.json"
+from common.paths import data_file, log_dir, session_file as _resolve_session_file
+
+SESSION_FILE = str(_resolve_session_file("naukri"))
 PROFILE_URL = "https://www.naukri.com/mnjuser/profile"
-LOG_FILE = "applications_log.csv"
+LOG_FILE = data_file("applications_log.csv")
 
 # High-impact curated headline pool (Monday to Sunday) if not provided in profile.yaml.
 # All strictly <= 250 characters.
@@ -226,7 +228,7 @@ def main():
     parser.add_argument("--headline", type=str, default=None, help="Explicit headline text to set")
     parser.add_argument("--dry-run", action="store_true", help="Preview today's headline without saving")
     parser.add_argument("--unattended", action="store_true", help="Run in non-interactive unattended mode")
-    parser.add_argument("--session", default="session_naukri.json", help="Path to session JSON file")
+    parser.add_argument("--session", default=SESSION_FILE, help="Path to session JSON file")
     parser.add_argument("--profile", default="profile.yaml", help="Path to profile YAML file")
     parser.add_argument("--account", default="primary", help="Account identifier (primary or secondary)")
     args = parser.parse_args()
