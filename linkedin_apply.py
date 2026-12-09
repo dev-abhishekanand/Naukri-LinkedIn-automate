@@ -15,11 +15,13 @@ import argparse
 import csv
 import time
 import re
+import html
+import urllib.parse
 from datetime import datetime
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.profile import Profile
 from common import llm
@@ -33,6 +35,36 @@ from google_sheets_logger import append_applied_job, append_external_job, extern
 
 class SkipJob(Exception):
     pass
+
+
+def parse_linkedin_guest_cards(search_html: str) -> list:
+    """Parses job cards from LinkedIn's guest job-search HTML fragment.
+
+    The logged-in jobs UI uses obfuscated markup that changes constantly; the
+    guest endpoint returns stable ``base-search-card`` markup instead.
+    """
+    cards = []
+    for block in re.findall(r"<li>(.*?)</li>", search_html or "", re.S):
+        href_match = re.search(r'href="(https://[^"]*?/jobs/view/[^"?]+)', block)
+        if not href_match:
+            continue
+        title_match = re.search(r"base-search-card__title[^>]*>\s*([^<]+)", block)
+        company_match = re.search(r"base-search-card__subtitle[^>]*>\s*(?:<a[^>]*>)?\s*([^<]+)", block)
+        location_match = re.search(r"job-search-card__location[^>]*>\s*([^<]+)", block)
+        cards.append({
+            "title": html.unescape(title_match.group(1)).strip() if title_match else "",
+            "company": html.unescape(company_match.group(1)).strip() if company_match else "",
+            "location": html.unescape(location_match.group(1)).strip() if location_match else "",
+            "href": href_match.group(1),
+        })
+
+    seen = set()
+    unique = []
+    for card in cards:
+        if card["href"] not in seen:
+            seen.add(card["href"])
+            unique.append(card)
+    return unique
 
 
 def close_modal(page):
@@ -52,10 +84,10 @@ def close_modal(page):
         pass
 
 
-from common.paths import session_file as _resolve_session_file
+from common.paths import data_file, session_file as _resolve_session_file
 SESSION_FILE = str(_resolve_session_file("linkedin"))
-LOG_FILE = "applications_log.csv"
-EXTERNAL_LOG_FILE = "external_jobs.csv"
+LOG_FILE = data_file("linkedin_applications_log.csv")
+EXTERNAL_LOG_FILE = data_file("linkedin_external_jobs.csv")
 
 STOP_PHRASES = [
     "easy apply limit", "unusual activity", "verify it's you",
@@ -180,13 +212,14 @@ def describe_modal(page) -> dict:
     return page.evaluate("""
         () => {
             const modal = document.querySelector(
-                '.jobs-easy-apply-modal, [role="dialog"], .artdeco-modal'
+                '.jobs-easy-apply-modal, [role="dialog"], .artdeco-modal, dialog'
             ) || document.body;
 
             const out = {
                 heading: modal.querySelector('h2')?.innerText,
                 fields: [],
-                buttons: []
+                buttons: [],
+                buttonDetails: []
             };
 
             modal.querySelectorAll('input, textarea, select').forEach(el => {
@@ -198,20 +231,41 @@ def describe_modal(page) -> dict:
                     const lbl = document.querySelector(`label[for="${el.id}"]`);
                     if (lbl) label = lbl.innerText.trim();
                 }
+                if (!label && el.closest('label')) {
+                    label = el.closest('label').innerText.trim();
+                }
+
+                const container = el.closest('[data-test-form-element], .fb-dash-form-element, fieldset');
+
+                const options = el.tagName === 'SELECT'
+                    ? [...el.options].map(o => ({text: (o.text || '').trim(), value: o.value, selected: o.selected}))
+                    : [];
 
                 out.fields.push({
                     tag: el.tagName,
                     type: el.type || '',
                     id: el.id,
+                    name: el.name || '',
+                    placeholder: el.placeholder || '',
+                    ariaLabel: el.getAttribute('aria-label') || '',
                     label,
+                    question: container ? (container.innerText || '').trim().slice(0, 200) : '',
+                    options,
                     value: el.value,
-                    checked: el.checked
+                    checked: el.checked,
+                    required: Boolean(el.required) || el.getAttribute('aria-required') === 'true'
                 });
             });
 
             modal.querySelectorAll('button').forEach(b => {
                 const t = b.innerText.trim();
-                if (t) out.buttons.push(t);
+                if (t) {
+                    out.buttons.push(t);
+                    out.buttonDetails.push({
+                        text: t,
+                        disabled: Boolean(b.disabled) || b.getAttribute('aria-disabled') === 'true'
+                    });
+                }
             });
 
             return out;
@@ -235,6 +289,9 @@ def fill_text_field(page, field_id: str, text: str):
 
 
 def fill_form_step(page, profile: Profile, job_context: str):
+    from core.question_solver import QuestionSolver
+
+    solver = QuestionSolver(profile)
     answers = profile.answer_library()
     state = describe_modal(page)
     if state.get("error"):
@@ -242,40 +299,118 @@ def fill_form_step(page, profile: Profile, job_context: str):
         state = describe_modal(page)
 
     for field in state.get("fields", []):
-        label = (field.get("label") or "").lower()
-        if not label or field.get("value"):
-            continue  # already filled or unlabeled, leave it
+        label = (
+            field.get("label")
+            or field.get("ariaLabel")
+            or field.get("placeholder")
+            or field.get("question")
+            or ""
+        ).lower()
 
-        matched = None
-        for key, val in answers.items():
-            if key.replace("_", " ") in label:
-                matched = val
-                break
+        options = field.get("options") or []
+        if field["tag"] == "SELECT":
+            selected = next((o for o in options if o.get("selected")), None)
+            if selected and (selected.get("text") or "").lower() not in ("", "select an option", "please select"):
+                continue
+        elif field.get("value"):
+            continue
+        if not label:
+            continue
 
-        if matched is not None:
-            if field["tag"] == "SELECT":
-                pass  # dropdowns handled separately below if needed
-            else:
-                fill_text_field(page, field["id"], str(matched))
-        elif field["tag"] in ("INPUT",) and field["type"] == "text":
+        # 1. Profile facts first (numeric-aware): CTC, notice days, years, relocation...
+        answer = None
+        if "ctc" in label or "salary" in label:
+            if "current" in label or "curr" in label:
+                answer = str(profile.data.get("current_ctc_lpa", 7.0))
+            elif "expected" in label or "exp" in label:
+                answer = str(profile.data.get("expected_ctc_lpa", 12.0))
+        if not answer:
+            answer = solver.resolve_direct_answer(label)
+
+        # 2. Answer-library fallback
+        if not answer:
+            for key, val in answers.items():
+                if key.replace("_", " ") in label:
+                    answer = str(val)
+                    break
+
+        # 3. Selects: pick the option matching the answer
+        if field["tag"] == "SELECT":
+            if not answer or not options:
+                continue
+            match = next(
+                (o for o in options
+                 if answer.lower() in (o.get("text") or "").lower()
+                 or (o.get("text") or "").lower() in answer.lower()),
+                None,
+            )
+            if match and match.get("value") != field.get("value"):
+                try:
+                    page.select_option(f"#{field['id']}", value=match["value"])
+                except Exception:
+                    pass
+            continue
+
+        # 4. Text inputs
+        if answer:
+            fill_text_field(page, field["id"], str(answer))
+        elif field["tag"] in ("INPUT", "TEXTAREA") and field["type"] in ("text", "tel", "email", ""):
             draft = llm.draft_answer(label, profile.data, job_context)
             if draft.startswith("[NEEDS_HUMAN_INPUT"):
                 raise SkipJob(f"profile gap on '{label}': {draft}")
             fill_text_field(page, field["id"], draft)
 
 
-def click_modal_button(page, text: str) -> bool:
+def js_click_dialog_button(page, text: str) -> bool:
+    """Clicks a dialog button through the DOM, bypassing overlays that intercept mouse events."""
     return page.evaluate(
         """(text) => {
-            const modal = document.querySelector('.jobs-easy-apply-modal, [role="dialog"], .artdeco-modal');
-            if (!modal) return false;
-            const btn = [...modal.querySelectorAll('button')].find(b => b.innerText.trim() === text);
-            if (!btn) return false;
-            btn.click();
+            const dialog = document.querySelector('dialog, [role="dialog"], .artdeco-modal, .jobs-easy-apply-modal');
+            if (!dialog) return false;
+            const button = [...dialog.querySelectorAll('button')].find(b => b.innerText.trim() === text);
+            if (!button) return false;
+            button.click();
             return true;
         }""",
         text,
     )
+
+
+def answer_radio_groups(page, profile: Profile):
+    """Answers required yes/no radio groups in the Easy Apply dialog."""
+    groups = page.evaluate("""() => {
+        const dialog = document.querySelector('dialog, [role="dialog"], .artdeco-modal');
+        if (!dialog) return [];
+        const byName = {};
+        [...dialog.querySelectorAll('input[type="radio"]')].forEach(r => {
+            const key = r.name || r.id;
+            (byName[key] = byName[key] || []).push({
+                id: r.id, checked: r.checked,
+                label: (r.closest('label')?.innerText || r.getAttribute('aria-label') || '').trim(),
+                value: r.value
+            });
+        });
+        return Object.entries(byName).map(([name, options]) => ({name, options}));
+    }""")
+    for group in groups:
+        if any(option["checked"] for option in group["options"]):
+            continue
+        question = " ".join(option["label"] for option in group["options"]).lower()
+        answer = "Yes" if any(
+            word in question
+            for word in ("comfortable", "willing", "authorized", "eligible", "available", "agree", "consent")
+        ) else "No"
+        chosen = next(
+            (o for o in group["options"] if answer.lower() in (o["label"] or "").lower()),
+            None,
+        )
+        if not chosen:
+            chosen = group["options"][0]
+        page.evaluate(
+            "(id) => { const el = document.getElementById(id); if (el) el.click(); }",
+            chosen["id"],
+        )
+        print(f"  radio answer: {question[:60]!r} -> {chosen['label'][:30]!r}")
 
 
 def run_one_application(page, profile: Profile, job_title: str, company: str) -> bool:
@@ -284,8 +419,18 @@ def run_one_application(page, profile: Profile, job_title: str, company: str) ->
     easy_apply = page.get_by_role("button", name="Easy Apply").first
     if not easy_apply.is_visible():
         return False
+    dialog_selector = 'dialog, .jobs-easy-apply-modal, [role="dialog"], .artdeco-modal'
     easy_apply.click()
-    time.sleep(2)
+    try:
+        page.wait_for_selector(dialog_selector, timeout=20000)
+    except PWTimeout:
+        print("WARN: Easy Apply dialog did not appear, retrying the click once...")
+        easy_apply.click()
+        try:
+            page.wait_for_selector(dialog_selector, timeout=20000)
+        except PWTimeout:
+            print("WARN: Easy Apply dialog still did not appear")
+    time.sleep(1.5)
 
     print("AFTER EASY APPLY CLICK:")
     print("URL:", page.url)
@@ -294,52 +439,102 @@ def run_one_application(page, profile: Profile, job_title: str, company: str) ->
     print("SUBMIT VISIBLE:", page.get_by_role("button", name="Submit application").first.is_visible())
     print("REVIEW VISIBLE:", page.get_by_role("button", name="Review").first.is_visible())
 
-    for _ in range(10):  # hard cap on steps per application
+    last_signature = None
+    same_state_count = 0
+    for step_no in range(12):  # hard cap on steps per application
         stop = page_has_stop_signal(page)
         if stop:
             raise RuntimeError(f"stop signal mid-application: {stop}")
 
+        # Submit can render outside the dialog between steps, so check globally.
+        submit_btn = page.get_by_role("button", name="Submit application")
+        if submit_btn.count() > 0 and submit_btn.first.is_visible():
+            print("--- Review before submit ---")
+            print(page.locator("body").inner_text()[:800])
+            page.evaluate("""() => {
+                const b = [...document.querySelectorAll('button')].find(x =>
+                    /submit application/i.test(x.innerText) || /submit application/i.test(x.getAttribute('aria-label') || ''));
+                if (b) b.click();
+            }""")
+            time.sleep(3)
+            page.evaluate("""() => {
+                const b = [...document.querySelectorAll('button')].find(x => x.innerText.trim() === 'Done');
+                if (b) b.click();
+            }""")
+            time.sleep(1)
+            body_text = page.locator("body").inner_text().lower()
+            dialog_gone = page.locator("dialog, [role='dialog'], .artdeco-modal").count() == 0
+            if dialog_gone or "application was sent" in body_text or "your application was sent" in body_text:
+                return True
+            errors = page.locator(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]").all_inner_texts()
+            raise SkipJob(f"LinkedIn submission blocked: {', '.join(errors) if errors else 'no confirmation detected'}")
+
         state = describe_modal(page)
         buttons = state.get("buttons", [])
+        errors = page.locator(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]").all_inner_texts()
+        print(
+            f"[step {step_no + 1}] heading={state.get('heading')!r} buttons={state.get('buttonDetails')} "
+            f"fields={[(f.get('label') or f.get('ariaLabel') or f.get('placeholder'), f.get('type'), (f.get('value') or '')[:20], f.get('required')) for f in state.get('fields', [])]} "
+            f"errors={errors}"
+        )
 
         if not buttons:
-         print("DEBUG STATE:", state)
-         print("DEBUG URL:", page.url)
-         print("DEBUG BODY:", page.locator("body").inner_text()[:5000])
+            time.sleep(2)
+            state = describe_modal(page)
+            buttons = state.get("buttons", [])
+            if not buttons:
+                raise SkipJob(f"no modal buttons found (url={page.url})")
+
+        signature = (
+            state.get("heading"),
+            tuple(buttons),
+            tuple((f.get("label"), f.get("value")) for f in state.get("fields", [])),
+        )
+        if signature == last_signature:
+            same_state_count += 1
+            if same_state_count >= 2:
+                raise SkipJob("modal did not advance after repeated attempts")
+        else:
+            same_state_count = 0
+            last_signature = signature
 
         fill_form_step(page, profile, job_context)
+        answer_radio_groups(page, profile)
         time.sleep(0.8)
 
-        if "Submit application" in buttons:
-            # Read the full review text before submitting — this is the safety net.
-            review_text = page.locator("body").inner_text()
-            print("--- Review before submit ---")
-            print(review_text[:800])
-            click_modal_button(page, "Submit application")
-            time.sleep(2)
-            done_clicked = click_modal_button(page, "Done")
-            
-            body_text = page.locator("body").inner_text().lower()
-            if done_clicked or "application was sent" in body_text or "your application was sent" in body_text:
-                return True
-            
-            # Strict confirmation: check if validation errors blocked submission
-            errors = page.locator(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]").all_inner_texts()
-            err_msg = ", ".join(errors) if errors else "Submission confirmation not detected (modal did not dismiss)"
-            raise SkipJob(f"LinkedIn submission blocked by validation error: {err_msg}")
-        elif "Review" in buttons:
-            click_modal_button(page, "Review")
-        elif "Next" in buttons:
-            click_modal_button(page, "Next")
-        else:
+        action = "Review" if "Review" in buttons else ("Next" if "Next" in buttons else None)
+        if not action:
             raise SkipJob(f"unrecognized modal state, buttons={buttons}")
-        time.sleep(1.2)
+
+        try:
+            clicked = js_click_dialog_button(page, action)
+            print(f"clicked {action}: {clicked}")
+            if not clicked:
+                page.get_by_role("button", name=action).last.click(timeout=8000)
+        except Exception as exc:
+            print(f"{action} click failed:", str(exc)[:150])
+
+        # Wait for the next step (submit button or a changed dialog) before re-reading.
+        for _ in range(12):
+            time.sleep(1)
+            next_submit = page.get_by_role("button", name="Submit application")
+            if next_submit.count() > 0 and next_submit.first.is_visible():
+                break
+            if describe_modal(page).get("buttons", []) != buttons:
+                break
 
     raise SkipJob("exceeded step cap without reaching submit")
 
 
-def run(unattended: bool = False, referrals_only: bool = False):
+def run(unattended: bool = False, referrals_only: bool = False, limit: int = None, role_filter: str = None, max_candidates: int = None):
     profile = Profile.load()
+    if limit is not None:
+        profile.data["stop_after_n_applications"] = max(0, int(limit))
+    roles = profile.target_roles
+    if role_filter:
+        wanted = role_filter.lower().strip()
+        roles = [r for r in roles if wanted in r.lower()] or [role_filter]
+    candidates_attempted = 0
     if not Path(SESSION_FILE).exists():
         print(f"NOTICE: {SESSION_FILE} not found. Skipping LinkedIn run.")
         print("To enable LinkedIn Easy Apply, run: python login_capture.py linkedin")
@@ -357,24 +552,29 @@ def run(unattended: bool = False, referrals_only: bool = False):
 
     with sync_playwright() as p:
         browser_mode = profile.data.get("browser_mode", "minimized")
-        browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=150)
-        context = browser.new_context(storage_state=SESSION_FILE)
+        browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=0)
+        context = create_stealth_context(browser, storage_state=SESSION_FILE)
         page = context.new_page()
 
-        for role in profile.target_roles:
+        for role in roles:
             if applied >= profile.stop_after_n_applications and not referrals_only:
+                break
+            if max_candidates is not None and candidates_attempted >= max_candidates:
                 break
             easy_apply_only = profile.data.get("linkedin_easy_apply_only", True) and not referrals_only
             easy_apply_filter = "&f_AL=true" if easy_apply_only else ""
-            search_url = (
-                "https://www.linkedin.com/jobs/search/?keywords="
-                + role.replace(" ", "%20")
+            api_url = (
+                "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+                + "?keywords=" + urllib.parse.quote(role)
                 + "&location=India&geoId=102713980"
                 + easy_apply_filter
+                + "&f_TPR=r86400"  # posted in the last 24 hours
+                + "&start=0"
             )
             print(f"\n--- Searching LinkedIn: {role} ---")
             try:
-                page.goto(search_url, wait_until="domcontentloaded", timeout=45000)
+                response = context.request.get(api_url, timeout=45000)
+                search_html = response.text() if response.ok else ""
             except Exception as e:
                 err_str = str(e)
                 if "ERR_INTERNET_DISCONNECTED" in err_str or "ERR_NAME_NOT_RESOLVED" in err_str:
@@ -384,43 +584,24 @@ def run(unattended: bool = False, referrals_only: bool = False):
                     except Exception:
                         pass
                     sys.exit(2)
-                print(f"  (search navigation error for {role}: {e}, skipping role)")
+                print(f"  (search error for {role}: {e}, skipping role)")
                 continue
-            time.sleep(3)
 
-            stop = page_has_stop_signal(page)
-            if stop:
-                print(f"STOPPING: {stop}")
-                log_row([datetime.now(), "linkedin", "-", "-", "stopped", stop])
-                browser.close()
-                return
-
-            cards = page.evaluate("""
-                () => {
-                    const seen = new Set();
-                    return Array.from(document.querySelectorAll('a[href*="/jobs/view/"]'))
-                        .map(a => ({
-                            title: a.innerText?.trim().split("\\n")[0],
-                            company: a.closest("li")?.innerText?.trim() || "",
-                            href: a.href
-                        }))
-                        .filter(c => c.title && c.href && !seen.has(c.href))
-                        .filter(c => {
-                            seen.add(c.href);
-                            return true;
-                        });
-                }
-            """)
+            cards = parse_linkedin_guest_cards(search_html)
 
             print(f"Found {len(cards)} LinkedIn job candidates")
             for idx, card in enumerate(cards):
                 print(f"Candidate {idx + 1}: {card.get('title')} | {card.get('href')}")
 
+                if max_candidates is not None and candidates_attempted >= max_candidates:
+                    break
+                candidates_attempted += 1
+
                 if applied >= profile.stop_after_n_applications and not referrals_only:
                     break
                 try:
                     print(f"ATTEMPTING: {card.get('title')}")
-                    page.goto(card["href"], wait_until="commit", timeout=15000)
+                    page.goto(card["href"], wait_until="domcontentloaded", timeout=45000)
                     time.sleep(1.5)
                     card = extract_linkedin_job_details(page, card)
 
@@ -442,28 +623,9 @@ def run(unattended: bool = False, referrals_only: bool = False):
                         ])
                         continue
 
-                    # Extract JD text for tailoring
-                    jd_text = page.evaluate("""
-                        () => document.querySelector('.jobs-description__content, .jobs-box__html-content, .job-details-jobs-unified-top-card__content')?.innerText?.trim() || ''
-                    """)
-
-                    # Generate job-specific tailored resume in generated/
-                    tailored_resume_path = ""
-                    try:
-                        from common.ats_pipeline import prepare_tailored_resume
-                        safe_title = re.sub(r'[^A-Za-z0-9]+', '_', card.get("title", "job"))[:35]
-                        safe_comp = re.sub(r'[^A-Za-z0-9]+', '_', card.get("company", "company"))[:25]
-                        job_id = card.get("jobId") or str(int(time.time()))
-                        out_path = f"generated/Abhishek_Anand_{safe_comp}_{safe_title}_{job_id}.docx"
-                        os.makedirs("generated", exist_ok=True)
-                        content_for_tailoring = jd_text if len(jd_text) > 40 else f"{card.get('title')} React Frontend Developer at {card.get('company')}"
-                        ats_res = prepare_tailored_resume(content_for_tailoring, output_path=out_path)
-                        tailored_resume_path = str(ats_res.get("tailored_resume_path", out_path))
-                        card["tailored_resume_path"] = tailored_resume_path
-                        print(f"  ✓ Tailored resume generated: {tailored_resume_path}")
-                    except Exception as e:
-                        tailored_resume_path = "Abhishek_Anand_Resume.docx"
-                        card["tailored_resume_path"] = tailored_resume_path
+                    # Uses the already-uploaded LinkedIn resume; no per-job tailoring.
+                    tailored_resume_path = str((Path(__file__).resolve().parent / "Abhishek_Anand_Resume.pdf"))
+                    card["tailored_resume_path"] = tailored_resume_path
 
                     success = False
                     if not referrals_only:
@@ -526,7 +688,7 @@ def run(unattended: bool = False, referrals_only: bool = False):
                                         # Return to job URL if navigated away
                                         if page.url != card.get("href"):
                                             try:
-                                                page.goto(card["href"], wait_until="commit", timeout=15000)
+                                                page.goto(card["href"], wait_until="domcontentloaded", timeout=45000)
                                                 time.sleep(1.5)
                                             except Exception:
                                                 pass
@@ -612,5 +774,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="LinkedIn auto-apply and referral bot")
     parser.add_argument("--unattended", action="store_true", help="Run in unattended mode")
     parser.add_argument("--referrals-only", action="store_true", help="Run referral outreach only (skip Easy Apply)")
+    parser.add_argument("--limit", type=int, default=None, help="Maximum applications this run (overrides the profile cap)")
+    parser.add_argument("--role", default=None, help="Search only this target role (default: all)")
+    parser.add_argument("--max-candidates", type=int, default=None, help="Stop after attempting this many job candidates")
     args = parser.parse_args()
-    run(unattended=args.unattended, referrals_only=args.referrals_only)
+    run(unattended=args.unattended, referrals_only=args.referrals_only, limit=args.limit, role_filter=args.role, max_candidates=args.max_candidates)

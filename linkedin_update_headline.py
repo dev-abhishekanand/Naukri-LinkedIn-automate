@@ -20,7 +20,7 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.profile import Profile
 
@@ -124,7 +124,7 @@ def update_linkedin_headline(profile: Profile, override_headline: str | None = N
         is_headless = (browser_mode == "headless")
 
         browser = launch_chrome_browser(p, browser_mode=browser_mode, extra_args=browser_args)
-        context = browser.new_context(storage_state=str(session_path))
+        context = create_stealth_context(browser, storage_state=str(session_path))
         page = context.new_page()
 
         try:

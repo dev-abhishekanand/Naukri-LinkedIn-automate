@@ -523,7 +523,7 @@ def run_matched_jobs_pipeline(
     with sync_playwright() as p:
         browser_mode = profile.data.get("browser_mode", "minimized")
         browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=100)
-        context = browser.new_context(storage_state=str(SESSION_FILE))
+        context = create_stealth_context(browser, storage_state=str(SESSION_FILE))
         page = context.new_page()
 
         # Step 1: Harvest all jobs from the Matched Profile section

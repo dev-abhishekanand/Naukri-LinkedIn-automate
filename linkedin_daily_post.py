@@ -24,7 +24,7 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 # Import LLM clients
 from common import gemini
@@ -408,7 +408,7 @@ def publish_to_linkedin(post_text: str, headless: bool = False, dry_run: bool = 
 
         browser = launch_chrome_browser(p, headless=headless, extra_args=browser_args)
 
-        context = browser.new_context(storage_state=str(session_path))
+        context = create_stealth_context(browser, storage_state=str(session_path))
         page = context.new_page()
 
         try:

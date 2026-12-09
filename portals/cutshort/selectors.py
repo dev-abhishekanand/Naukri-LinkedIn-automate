@@ -3,7 +3,7 @@ Cutshort Portal DOM Selectors & Endpoints
 """
 
 BASE_URL = "https://cutshort.io"
-JOBS_URL = "https://cutshort.io/profile/jobs"
+JOBS_URL = "https://cutshort.io/jobs/frontend-developer-jobs"
 PUBLIC_JOBS_URL = "https://cutshort.io/jobs/frontend-developer-jobs"
 LOGIN_URL = "https://cutshort.io/login"
 

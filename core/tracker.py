@@ -104,14 +104,16 @@ class ApplicationTracker:
 
     def log_application(
         self,
-        platform: str,
-        job_id: str,
-        title: str,
-        company: str,
-        status: str,
-        url: str,
-        reason: str = ""
+        platform: str = "",
+        job_id: str = "",
+        title: str = "",
+        company: str = "",
+        status: str = "",
+        url: str = "",
+        reason: str = "",
+        portal: str = "",
     ):
+        platform = platform or portal or "unknown"
         with APPLICATIONS_LOG.open("a", newline="") as f:
             writer = csv.writer(f)
             writer.writerow([

@@ -1,8 +1,9 @@
 import time
 import json
 import urllib.parse
+from pathlib import Path
 from playwright.sync_api import sync_playwright
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 from common.paths import session_file as _resolve_session_file
 
 LINKEDIN_SESSION = str(_resolve_session_file("linkedin"))
@@ -60,11 +61,16 @@ ALERTS_CONFIG = [
     }
 ]
 
+# LinkedIn "date posted" filter: r86400 = past 24 hours (1 day)
+DATE_POSTED_FILTER = "&f_TPR=r86400"
+
 def build_search_url(alert):
     kw = urllib.parse.quote(alert["keywords"])
     loc = urllib.parse.quote(alert["location"])
     geo = alert["geoId"]
     extra = alert.get("filters", "")
+    if "f_TPR=" not in extra:
+        extra += DATE_POSTED_FILTER
     return f"https://www.linkedin.com/jobs/search/?keywords={kw}&location={loc}&geoId={geo}{extra}"
 
 def setup_alerts():
@@ -74,13 +80,10 @@ def setup_alerts():
     
     with sync_playwright() as p:
         # Launch visible browser so if login is needed, user can enter password
-        browser = launch_chrome_browser(p, headless=False, slow_mo=100)
-        context = browser.new_context(
-            storage_state=LINKEDIN_SESSION,
-            user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-            viewport={"width": 1280, "height": 850}
-        )
+        browser = launch_chrome_browser(p, headless=False, slow_mo=0)
+        context = create_stealth_context(browser, storage_state=LINKEDIN_SESSION)
         page = context.new_page()
+        Path("runtime/screenshots").mkdir(parents=True, exist_ok=True)
 
         # Step 1: Check login status
         print("\nChecking login status on LinkedIn...")
@@ -90,8 +93,12 @@ def setup_alerts():
         def is_authenticated():
             cookies = context.cookies()
             has_li_at = any(c.get("name") == "li_at" and len(c.get("value", "")) > 10 for c in cookies)
-            has_nav_profile = bool(page.query_selector(".global-nav__me, nav.global-nav, #global-nav"))
-            has_signin_btn = bool(page.query_selector("a:has-text('Sign in'), a:has-text('Join now')"))
+            try:
+                has_nav_profile = bool(page.query_selector(".global-nav__me, nav.global-nav, #global-nav"))
+                has_signin_btn = bool(page.query_selector("a:has-text('Sign in'), a:has-text('Join now')"))
+            except Exception:
+                # Page navigating - the li_at cookie is the authoritative signal.
+                return has_li_at
             return has_li_at and (has_nav_profile or not has_signin_btn)
 
         if not is_authenticated():
@@ -153,11 +160,14 @@ def setup_alerts():
                     is_checked = alert_toggle.get_attribute("aria-checked") or alert_toggle.get_attribute("checked")
                     if is_checked in ["true", "checked", True]:
                         print(f"  ✓ Alert is ALREADY ACTIVE for: {name}")
-                        page.screenshot(path=f"scratch/alert_{idx}_already_active.png")
+                        page.screenshot(path=f"runtime/screenshots/alert_{idx}_already_active.png")
                         results.append((name, "ALREADY_ACTIVE", url))
                     else:
                         print(f"  Clicking toggle to turn ON alert...")
-                        alert_toggle.click()
+                        try:
+                            alert_toggle.click()
+                        except Exception:
+                            alert_toggle.evaluate("el => el.click()")
                         time.sleep(2.5)
                         
                         # Handle LinkedIn alert preferences modal/drawer if it appears
@@ -167,21 +177,27 @@ def setup_alerts():
                             # Try to select Daily if available
                             daily_opt = modal.query_selector("label:has-text('Daily'), input[value='DAILY']")
                             if daily_opt:
-                                daily_opt.click()
+                                try:
+                                    daily_opt.click()
+                                except Exception:
+                                    daily_opt.evaluate("el => el.click()")
                                 time.sleep(0.5)
                                 
                             # Click Save or Done
                             save_btn = modal.query_selector("button:has-text('Save'), button:has-text('Done')")
                             if save_btn:
-                                save_btn.click()
+                                try:
+                                    save_btn.click()
+                                except Exception:
+                                    save_btn.evaluate("el => el.click()")
                                 time.sleep(2)
                                 
-                        page.screenshot(path=f"scratch/alert_{idx}_enabled.png")
+                        page.screenshot(path=f"runtime/screenshots/alert_{idx}_enabled.png")
                         print(f"  ✓ Successfully ENABLED alert for: {name}")
                         results.append((name, "ENABLED", url))
                 else:
                     print(f"  ⚠️ Could not find 'Set alert' toggle element on page.")
-                    page.screenshot(path=f"scratch/alert_{idx}_not_found.png")
+                    page.screenshot(path=f"runtime/screenshots/alert_{idx}_not_found.png")
                     results.append((name, "TOGGLE_NOT_FOUND", url))
                     
             except Exception as e:

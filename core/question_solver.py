@@ -41,6 +41,15 @@ UNSUPPORTED_OR_DIFFERENT_STACKS = {
 }
 
 
+def _format_years(value) -> str:
+    """Formats an experience value without dropping the decimal (3.5 stays 3.5)."""
+    try:
+        years = float(value)
+    except (TypeError, ValueError):
+        return str(value)
+    return f"{years:.1f}".rstrip("0").rstrip(".")
+
+
 class QuestionSolver:
     def __init__(self, profile: Profile):
         self.profile = profile
@@ -62,19 +71,20 @@ class QuestionSolver:
             or ("years of work experience" in q)
             or ("how many years of experience" in q and not any(s in q for s in CORE_FRONTEND_SKILLS | SECONDARY_SKILLS | UNSUPPORTED_OR_DIFFERENT_STACKS))
         ):
-            return str(int(data.get("total_experience_years", 4)))
+            return _format_years(data.get("total_experience_years", 4))
 
-        # 2. Skill specific experience: "How many years of experience do you have in <skill>?"
+        # 2. Skill specific experience: "How many years ... in <skill>?" vs "Do you have experience with <skill>?"
         if "years" in q or "experience" in q:
+            numeric = bool(re.search(r"how many|years|yrs|months|\d", q))
             for skill in CORE_FRONTEND_SKILLS:
                 if re.search(rf"\b{re.escape(skill)}\b", q):
-                    return str(int(data.get("total_experience_years", 4)))
+                    return _format_years(data.get("total_experience_years", 4)) if numeric else "Yes"
             for skill in SECONDARY_SKILLS:
                 if re.search(rf"\b{re.escape(skill)}\b", q):
-                    return "3"
+                    return _format_years(data.get("total_experience_years", 4)) if numeric else "Yes"
             for skill in UNSUPPORTED_OR_DIFFERENT_STACKS:
                 if re.search(rf"\b{re.escape(skill)}\b", q):
-                    return "0"
+                    return "0" if numeric else "No"
 
         # 3. Notice Period
         if "notice period" in q or "serving notice" in q or "how soon can you join" in q:
@@ -254,4 +264,4 @@ class QuestionSolver:
                 elif len(opt_nums) >= 2 and opt_nums[0] <= target_num <= opt_nums[-1]:
                     return opt
 
-        return options[0] if options else None
+        return None

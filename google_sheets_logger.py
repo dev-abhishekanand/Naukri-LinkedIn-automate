@@ -17,6 +17,12 @@ CREDENTIALS_FILE = next(
     (str(p) for p in _CREDENTIAL_CANDIDATES if p.exists()),
     str(_CREDENTIAL_CANDIDATES[0]),
 )
+
+# Cached remote state: the sheet is read once per TTL instead of once per job card.
+_SPREADSHEET = None
+_JOB_URL_CACHE = None
+_JOB_URL_CACHE_AT = 0.0
+_JOB_URL_CACHE_TTL = 120.0
 SPREADSHEET_ID_ENV = "GOOGLE_SHEETS_SPREADSHEET_ID"
 
 HEADERS = [
@@ -64,6 +70,9 @@ def _load_dotenv():
 
 
 def _get_spreadsheet():
+    global _SPREADSHEET
+    if _SPREADSHEET is not None:
+        return _SPREADSHEET
     _load_dotenv()
     spreadsheet_id = os.getenv(SPREADSHEET_ID_ENV)
 
@@ -90,7 +99,8 @@ def _get_spreadsheet():
 
     client = gspread.authorize(credentials)
     client.set_timeout((10, 20))
-    return client.open_by_key(spreadsheet_id)
+    _SPREADSHEET = client.open_by_key(spreadsheet_id)
+    return _SPREADSHEET
 
 
 def _get_sheet():
@@ -162,43 +172,53 @@ def append_test_job():
     return True
 
 
+def _sheet_job_urls() -> set:
+    """Cached set of job URLs already logged in Sheet1.
+
+    Downloading the whole sheet for every card was the main slowdown of a run.
+    The cache is refreshed at most once per TTL; on a network error it caches an
+    empty set so the run does not pay the timeout for every single card.
+    """
+    global _JOB_URL_CACHE, _JOB_URL_CACHE_AT
+    now = time.time()
+    if _JOB_URL_CACHE is not None and (now - _JOB_URL_CACHE_AT) < _JOB_URL_CACHE_TTL:
+        return _JOB_URL_CACHE
+
+    urls: set = set()
+    try:
+        rows = _get_sheet().get_all_values()
+        header_row_index = None
+        url_index = None
+        for index, row in enumerate(rows):
+            normalized_headers = [
+                str(cell).strip().lower().replace("_", " ")
+                for cell in row
+            ]
+            if "job id" in normalized_headers:
+                header_row_index = index
+                for candidate in ("job link", "job url"):
+                    if candidate in normalized_headers:
+                        url_index = normalized_headers.index(candidate)
+                        break
+                break
+        if header_row_index is not None and url_index is not None:
+            urls = {
+                row[url_index].strip()
+                for row in rows[header_row_index + 1:]
+                if len(row) > url_index and row[url_index].strip()
+            }
+    except Exception as exc:
+        print(f"  (Sheet dedup unavailable this run, continuing without it: {exc})")
+
+    _JOB_URL_CACHE = urls
+    _JOB_URL_CACHE_AT = now
+    return urls
+
+
 def external_job_url_exists(job_url: str) -> bool:
     if not job_url:
         return False
-
-    sheet = _get_sheet()
-    rows = sheet.get_all_values()
-    if not rows:
-        return False
-
-    # The application table may sit below dashboard/title rows.
-    header_row_index = None
-    url_index = None
-
-    for index, row in enumerate(rows):
-        normalized_headers = [
-            str(cell).strip().lower().replace("_", " ")
-            for cell in row
-        ]
-
-        if "job id" in normalized_headers:
-            header_row_index = index
-
-            for candidate in ("job link", "job url"):
-                if candidate in normalized_headers:
-                    url_index = normalized_headers.index(candidate)
-                    break
-
-            break
-
-    if header_row_index is None or url_index is None:
-        return False
-
-    normalized = job_url.strip()
-    return any(
-        len(row) > url_index and row[url_index].strip() == normalized
-        for row in rows[header_row_index + 1:]
-    )
+    return job_url.strip() in _sheet_job_urls()
 
 
 def _parse_job_date(discovered_at_raw: str = None) -> tuple[str, str]:
@@ -257,6 +277,8 @@ def _append_job_row(sheet, job_values: list, discovered_at_raw: str = None) -> b
         job_values[0] = ""
 
     sheet.append_row(job_values, value_input_option="RAW")
+    global _JOB_URL_CACHE
+    _JOB_URL_CACHE = None  # a new row was written - refresh on the next lookup
     return True
 
 

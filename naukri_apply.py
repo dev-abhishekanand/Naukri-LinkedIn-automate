@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.profile import Profile
 from common import llm
@@ -278,15 +278,6 @@ def passes_filters(card: dict, profile: Profile, role: str) -> tuple[bool, str]:
         if hi < profile.seniority_floor_years or lo > profile.seniority_ceiling_years:
             return False, f"experience range mismatch ({exp_text})"
 
-    # Target locations filter
-    pref_locs = getattr(profile, "preferred_locations", None) or getattr(profile, "relocate_cities", None)
-    if pref_locs:
-        card_loc = (card.get("location") or "").lower()
-        if card_loc:
-            matched = any(loc.strip().lower() in card_loc for loc in pref_locs)
-            if not matched and "remote" not in card_loc and "anywhere" not in card_loc:
-                return False, f"location mismatch ('{card.get('location')}' not in target locations)"
-
     return True, ""
 
 
@@ -321,6 +312,22 @@ def enumerate_cards(page):
           }))
           .filter(c => c.title && c.href)
     """, default=[]) or []
+
+_UNRELATED_TITLE_TERMS = (
+    r"\bphp\b", r"\blaravel\b", r"\bwordpress\b", r"\bdrupal\b", r"\bmagento\b",
+    r"\.net\b", r"\bdotnet\b", r"\bc#\b", r"\basp\.?net\b",
+    r"\bjava\b", r"\bspring\b", r"\bandroid\b", r"\bios\b", r"\bflutter\b",
+    r"\bdevops\b", r"\bdata\s+engineer\b", r"\bqa\b", r"\btester\b", r"\bembedded\b",
+    r"\bc\+\+\b", r"\bgolang\b", r"\bruby\b", r"\bsalesforce\b", r"\bsap\b",
+    r"\bsharepoint\b", r"\bmainframe\b", r"\bcobol\b", r"\bpython\b",
+)
+
+
+def title_looks_unrelated(title: str) -> bool:
+    """Cheap prefilter: obviously non-frontend stacks are skipped before opening the job page."""
+    t = (title or "").lower()
+    return any(re.search(pattern, t) for pattern in _UNRELATED_TITLE_TERMS)
+
 
 def extract_job_details(page) -> dict:
     """Extract description, explicit key skills, department, industry, and applicant count from an opened Naukri job page."""
@@ -982,6 +989,7 @@ def run(
     profile_path: str = "profile.yaml",
     account_name: str = "primary",
     max_applications: int = None,
+    role_filter: str = None,
 ):
     session_file = session_file or str(_resolve_session_file("naukri"))
     session_p = Path(session_file)
@@ -999,14 +1007,16 @@ def run(
     profile = Profile.load(str(profile_p))
 
     max_apps = max_applications if max_applications is not None else profile.stop_after_n_applications
+    roles = profile.target_roles
+    if role_filter:
+        wanted = role_filter.lower().strip()
+        roles = [r for r in roles if wanted in r.lower()] or [role_filter]
 
     print(f"\n==================================================")
     print(f"NAUKRI AUTO-APPLY: Starting Account [{account_name.upper()}]")
     print(f"Session: {session_file} | Profile: {profile_path} | Email: {profile.data.get('email')}")
     print(f"Apply Limit: {max_apps} applications per run (Daily Cap)")
-    pref_locs = getattr(profile, "preferred_locations", None) or getattr(profile, "relocate_cities", None)
-    if pref_locs:
-        print(f"Target Locations: {', '.join(pref_locs)}")
+    print(f"Freshness: posted within the last 24 hours (location not filtered)")
     print(f"==================================================")
 
     if unattended or os.environ.get("UNATTENDED") == "1" or not sys.stdin.isatty():
@@ -1018,23 +1028,22 @@ def run(
 
     applied = 0
     processed_job_ids = load_processed_job_ids()
+    run_started_at = time.time()
+    max_run_minutes = float(profile.data.get("max_apply_run_minutes", 20) or 20)
 
     with sync_playwright() as p:
         browser_mode = profile.data.get("browser_mode", "visible")
-        browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=150)
-        context = browser.new_context(storage_state=str(session_p))
+        browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=0)
+        context = create_stealth_context(browser, storage_state=str(session_p))
         page = context.new_page()
 
-        freshness_tiers = [profile.job_freshness_days]
-        if profile.job_freshness_days == 1:
-            freshness_tiers.extend([3, 7])
-        elif profile.job_freshness_days == 3:
-            freshness_tiers.append(7)
+        # Hard 24-hour freshness window: Naukri jobAge=1 (posted in the last day).
+        freshness_tiers = [1]
 
         search_tasks = [
             (role, age)
             for age in freshness_tiers
-            for role in profile.target_roles
+            for role in roles
         ]
         last_logged_age = None
         stopped_entirely = False
@@ -1107,6 +1116,10 @@ def run(
                     seen_job_ids.add(card.get("jobId"))
                     if applied >= max_apps:
                         break
+                    if time.time() - run_started_at > max_run_minutes * 60:
+                        print(f"\n[TIME BUDGET] Reached {max_run_minutes:g} minutes - stopping the search to avoid an endless run.")
+                        stopped_entirely = True
+                        break
 
                     card["platform"] = f"naukri ({account_name})"
                     card["account"] = account_name
@@ -1148,6 +1161,13 @@ def run(
 
                     ok, reason = passes_filters(card, profile, role)
                     if not ok:
+                        log_row([datetime.now(), f"naukri ({account_name})", card.get("title"),
+                                  card.get("company"), "skipped", reason])
+                        print(f"Skipped: {card.get('title')} @ {card.get('company')} — {reason}")
+                        continue
+
+                    if title_looks_unrelated(card.get("title", "")):
+                        reason = "unrelated stack in title (prefilter)"
                         log_row([datetime.now(), f"naukri ({account_name})", card.get("title"),
                                   card.get("company"), "skipped", reason])
                         print(f"Skipped: {card.get('title')} @ {card.get('company')} — {reason}")
@@ -1246,29 +1266,36 @@ def run(
                             print(f"Skipped: {card.get('title')} @ {card.get('company')} — no apply button found")
                             continue
 
-                        ats_result = prepare_tailored_resume(
-                            job_description=(
-                                f"{job_details['description']}\n"
-                                f"Key Skills: {job_details['key_skills']}"
-                            ),
-                            master_resume_path=master_resume_path,
-                            output_path=_tailored_resume_filename(card),
-                        )
-
-                        if _tailoring_needed(
-                            ats_result,
-                            master_resume_path,
-                        ):
-                            log_tailored_job(card, ats_result)
-                            print(
-                                f"Tailored resume saved: "
-                                f"{card.get('title')} @ {card.get('company')} — "
-                                f"{ats_result['tailored_resume_path']}"
+                        ats_result = {}
+                        try:
+                            ats_result = prepare_tailored_resume(
+                                job_description=(
+                                    f"{job_details['description']}\n"
+                                    f"Key Skills: {job_details['key_skills']}"
+                                ),
+                                master_resume_path=master_resume_path,
+                                output_path=_tailored_resume_filename(card),
                             )
-                        else:
+
+                            if _tailoring_needed(
+                                ats_result,
+                                master_resume_path,
+                            ):
+                                log_tailored_job(card, ats_result)
+                                print(
+                                    f"Tailored resume saved: "
+                                    f"{card.get('title')} @ {card.get('company')} — "
+                                    f"{ats_result['tailored_resume_path']}"
+                                )
+                            else:
+                                print(
+                                    "Master Resume sufficient — "
+                                    "continuing with automatic application"
+                                )
+                        except Exception as tailoring_error:
                             print(
-                                "Master Resume sufficient — "
-                                "continuing with automatic application"
+                                f"Resume tailoring skipped ({tailoring_error}) — "
+                                "applying with the resume already on the Naukri profile."
                             )
 
                         clicked = click_native_apply(page)
@@ -1365,6 +1392,7 @@ if __name__ == "__main__":
     parser.add_argument("--profile", default="profile.yaml", help="Path to profile YAML file")
     parser.add_argument("--account", default="primary", help="Account identifier (primary or secondary)")
     parser.add_argument("--limit", type=int, default=None, help="Maximum applications per run (default: 50 from profile)")
+    parser.add_argument("--role", default=None, help="Search only this target role (default: all)")
     args = parser.parse_args()
     run(
         unattended=args.unattended,
@@ -1372,4 +1400,5 @@ if __name__ == "__main__":
         profile_path=args.profile,
         account_name=args.account,
         max_applications=args.limit,
+        role_filter=args.role,
     )

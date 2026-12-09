@@ -78,51 +78,64 @@ class CutshortApplicant(BaseJobPortal):
         location: Optional[str] = None,
         freshness_days: Optional[int] = None
     ) -> List[Dict[str, Any]]:
-        """Scans matching job opportunities on Cutshort."""
+        """Discovers jobs from Cutshort's embedded Next.js page data."""
         if not self.page:
             self.start_session()
 
-        target_role = role or self.profile.role or "Frontend Developer"
+        target_role = role or "Frontend Developer"
+        # The role-slug URLs can 404; the frontend listing page is stable and
+        # carries the full job payload, so we filter by title afterwards.
+        url = "https://cutshort.io/jobs/frontend-developer-jobs"
         print(f"[Cutshort] Navigating to jobs feed for role: '{target_role}'...")
 
-        self.page.goto(selectors.JOBS_URL, timeout=45000, wait_until="domcontentloaded")
+        self.page.goto(url, timeout=45000, wait_until="domcontentloaded")
         human_delay(2.5, 4.0)
 
         # Check authentication checkpoint strictly
         if not self.is_logged_in():
             raise PermissionError("Cutshort session expired or unauthenticated. Run 'python login_capture.py cutshort' to authenticate.")
 
-        cards = self.page.locator(selectors.JOB_CARDS).all()
-        print(f"[Cutshort] Found {len(cards)} job cards on feed.")
+        try:
+            self.page.wait_for_selector("#__NEXT_DATA__", timeout=20000)
+        except Exception:
+            pass
+
+        raw_jobs = self.page.evaluate("""() => {
+            try {
+                const root = JSON.parse(document.getElementById('__NEXT_DATA__').textContent);
+                const queries = root?.props?.pageProps?.dehydratedState?.queries || [];
+                for (const q of queries) {
+                    const jobs = q?.state?.data?.data?.pageData?.jobs;
+                    if (Array.isArray(jobs)) return jobs;
+                }
+            } catch (e) {}
+            return [];
+        }""")
+        print(f"[Cutshort] Found {len(raw_jobs)} job(s) in page data.")
 
         discovered_jobs = []
-        for idx, card in enumerate(cards):
-            try:
-                title_el = card.locator(selectors.JOB_TITLE).first
-                comp_el = card.locator(selectors.COMPANY_NAME).first
-                apply_btn = card.locator(selectors.APPLY_BUTTON).first
-
-                if title_el.count() == 0 or apply_btn.count() == 0:
-                    continue
-
-                title = title_el.inner_text().strip()
-                company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Unknown Company"
-                job_id = f"cutshort_{idx}_{re.sub(r'[^a-zA-Z0-9]', '', company)[:10]}"
-
-                # Filter strictly for frontend roles
-                if not any(k in title.lower() for k in ["frontend", "front end", "react", "next", "ui", "web developer"]):
-                    continue
-
-                discovered_jobs.append({
-                    "job_id": job_id,
-                    "title": title,
-                    "company": company,
-                    "url": self.page.url,
-                    "element": card
-                })
-            except Exception:
+        keywords = ["frontend", "front end", "react", "next", "ui", "web developer", "javascript", "full stack", "software engineer"]
+        for idx, job in enumerate(raw_jobs):
+            title = (job.get("headline") or "").strip()
+            public_url = (job.get("publicUrl") or "").strip()
+            if not title or not public_url:
                 continue
+            if not any(k in title.lower() for k in keywords):
+                continue
+            locations_text = job.get("locationsText")
+            if isinstance(locations_text, list):
+                locations_text = ", ".join(str(x) for x in locations_text)
+            discovered_jobs.append({
+                "job_id": str(job.get("_id") or f"cutshort_{idx}"),
+                "title": title,
+                "company": ((job.get("companyDetails") or {}).get("name") or "Cutshort Partner").strip(),
+                "location": locations_text or "",
+                "exp": str(job.get("expRange") or ""),
+                "url": public_url,
+                "element": None,
+            })
 
+        print(f"[Cutshort] {len(discovered_jobs)} job(s) match the target role filter.")
         return discovered_jobs
 
     def search_and_apply(
@@ -140,7 +153,10 @@ class CutshortApplicant(BaseJobPortal):
         for job in discovered:
             if applied_count >= limit:
                 break
-            res = self.apply_to_job(job)
+            if job.get("element") is None:
+                res = self.apply_by_url(job["url"])
+            else:
+                res = self.apply_to_job(job)
             results.append(res)
             if res.get("status") == "APPLIED":
                 applied_count += 1
@@ -172,7 +188,10 @@ class CutshortApplicant(BaseJobPortal):
             if apply_btn.count() == 0 or not apply_btn.is_visible():
                 return {"status": "ALREADY_APPLIED", "reason": "Apply button not visible (likely already applied)."}
 
-            apply_btn.click()
+            try:
+                apply_btn.click(timeout=8000)
+            except Exception:
+                apply_btn.evaluate("el => el.click()")
             human_delay(2.0, 3.0)
 
             # Check if modal appears
@@ -188,7 +207,10 @@ class CutshortApplicant(BaseJobPortal):
                 # Submit application
                 submit_btn = modal.locator(selectors.SUBMIT_APPLICATION_BUTTON).first
                 if submit_btn.count() > 0 and submit_btn.is_visible():
-                    submit_btn.click()
+                    try:
+                        submit_btn.click(timeout=8000)
+                    except Exception:
+                        submit_btn.evaluate("el => el.click()")
                     human_delay(3.0, 4.0)
 
             # Verify submission receipt

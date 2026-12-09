@@ -60,6 +60,7 @@ resume_file_name: "Your_Name_Resume.docx"   # must sit in the project folder
 # --- Apply limits ---------------------------------------------------------
 stop_after_n_applications: 10
 max_applications_per_run: 5
+max_apply_run_minutes: 20
 job_freshness_days: 3
 pace_seconds_between_actions: 15
 browser_mode: "minimized"   # minimized | visible | headless

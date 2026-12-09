@@ -45,8 +45,10 @@ def load_resume_sections(path: str = "Abhishek_Anand_Resume.docx") -> dict[str, 
     current = "HEADER"
 
     for line in lines:
-        if line in headings:
-            current = line
+        normalized = line.strip().upper()
+        matched = next((heading for heading in headings if normalized == heading or normalized.startswith(heading)), None)
+        if matched:
+            current = matched
             sections.setdefault(current, [])
             continue
 

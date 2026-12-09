@@ -35,7 +35,7 @@ SITES = {
     "instahyre": "https://www.instahyre.com/login/",
     "cutshort": "https://cutshort.io/login",
     "wellfound": "https://wellfound.com/login",
-    "hirist": "https://www.hirist.tech/candidate/login",
+    "hirist": "https://www.hirist.com/",
     "indeed": "https://secure.indeed.com/account/login?hl=en&continue=https%3A%2F%2Fin.indeed.com",
     "google": "https://accounts.google.com/signin",
 }
@@ -155,8 +155,24 @@ def main():
                     is_hirist_domain = ("hirist.tech" in curr_url or "hirist.com" in curr_url)
                     has_hirist_auth = any(c in c_names for c in ["hirist_seeker_enc", "HIRIST_CK1", "chatSdkToken"])
                     is_hirist_logged_in = any(route in curr_url for route in ["jobfeed", "candidate", "dashboard", "profile"])
-                    if is_hirist_domain and not any(x in curr_url for x in ["/login", "candidate/login", "signin", "signup"]) and (has_hirist_auth or is_hirist_logged_in):
-                        print("  [✓] Detected verified Hirist candidate dashboard!")
+                    live_auth = None
+                    if is_hirist_domain:
+                        try:
+                            live_auth = active_page.evaluate("""() => {
+                                try {
+                                    const el = document.getElementById('__NEXT_DATA__');
+                                    if (!el) return null;
+                                    const st = JSON.parse(el.textContent)?.props?.pageProps?.initialState;
+                                    return st?.auth?.isLoggedIn ?? null;
+                                } catch (e) { return null; }
+                            }""")
+                        except Exception:
+                            live_auth = None
+                    # Trust the live auth state when the page exposes it; stale
+                    # cookies alone are not proof of a logged-in session.
+                    is_authenticated = live_auth if live_auth is not None else (has_hirist_auth or is_hirist_logged_in)
+                    if is_hirist_domain and not any(x in curr_url for x in ["/login", "candidate/login", "signin", "signup"]) and is_authenticated:
+                        print("  [✓] Detected verified Hirist candidate session!")
                         login_authenticated = True
                         time.sleep(3)
                         break

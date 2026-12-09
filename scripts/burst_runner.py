@@ -115,7 +115,7 @@ def _secondary_session() -> bool:
     return _resolve_session_file("naukri_secondary").exists()
 
 
-def _headline_steps():
+def _naukri_headline_steps():
     steps = [
         (
             "Naukri headline rotation (primary)",
@@ -129,19 +129,32 @@ def _headline_steps():
             ["naukri_update_headline.py", "--unattended", "--account", "secondary",
              "--session", "session_naukri_secondary.json", "--profile", "profile_secondary.yaml"],
         ))
-    steps.append((
-        "Naukri resume refresh (primary)",
-        ["naukri_refresh_resume.py", "--unattended", "--account", "primary",
-         "--session", "session_naukri.json", "--profile", "profile.yaml"],
-    ))
+    return steps
+
+
+def _resume_refresh_steps():
+    steps = [
+        (
+            "Naukri resume refresh (primary)",
+            ["naukri_refresh_resume.py", "--unattended", "--account", "primary",
+             "--session", "session_naukri.json", "--profile", "profile.yaml"],
+        )
+    ]
     if _secondary_session():
         steps.append((
             "Naukri resume refresh (secondary)",
             ["naukri_refresh_resume.py", "--unattended", "--account", "secondary",
              "--session", "session_naukri_secondary.json", "--profile", "profile_secondary.yaml"],
         ))
-    steps.append(("LinkedIn headline rotation", ["linkedin_update_headline.py", "--unattended"]))
     return steps
+
+
+def _linkedin_headline_steps():
+    return [("LinkedIn headline rotation", ["linkedin_update_headline.py", "--unattended"])]
+
+
+def _headline_steps():
+    return _naukri_headline_steps() + _resume_refresh_steps() + _linkedin_headline_steps()
 
 
 def _apply_steps():
@@ -160,7 +173,6 @@ def _apply_steps():
         ))
     steps.extend([
         ("LinkedIn apply", ["linkedin_apply.py", "--unattended"]),
-        ("External ATS apply runner", ["external_apply_runner.py", "--batch-size", "10", "--timeout", "60"]),
         ("Google Sheets daily sync", ["google_sheets_logger.py", "--sync-today"]),
     ])
     return steps
@@ -168,24 +180,27 @@ def _apply_steps():
 
 def _morning_steps():
     return (
-        _headline_steps()
-        + [("Telegram hiring channel sweep", ["telegram_jobs_listener.py"])]
+        _resume_refresh_steps()
+        + _linkedin_headline_steps()
         + _apply_steps()
-        + [
-            ("Google Sheet 'Apply Yourself' queue", ["main.py", "sheet-sync", "--limit", "5", "--yes"]),
-            ("LinkedIn daily post", ["linkedin_daily_post.py", "--unattended"]),
-        ]
     )
 
 
 def _evening_steps():
-    return [
-        ("Recruiter inbox manager", ["recruiter_inbox_manager.py"]),
-        ("Interview / meeting detector", ["recruiter_meeting_detector.py"]),
-        ("Multi-touch follow-up engine", ["recruiter_followup_manager.py"]),
-        ("LinkedIn recruiter connector", ["linkedin_recruiter_connector.py", "--limit", "5"]),
-        ("Daily metrics + Telegram summary", ["-c", _TELEGRAM_SUMMARY]),
-    ]
+    return (
+        _naukri_headline_steps()
+        + [
+            ("Telegram hiring channel sweep", ["telegram_jobs_listener.py"]),
+            ("LinkedIn daily post", ["linkedin_daily_post.py", "--unattended"]),
+            ("External ATS apply runner", ["external_apply_runner.py", "--batch-size", "10", "--timeout", "60"]),
+            ("Google Sheet 'Apply Yourself' queue", ["main.py", "sheet-sync", "--limit", "5", "--yes"]),
+            ("Recruiter inbox manager", ["recruiter_inbox_manager.py"]),
+            ("Interview / meeting detector", ["recruiter_meeting_detector.py"]),
+            ("Multi-touch follow-up engine", ["recruiter_followup_manager.py"]),
+            ("LinkedIn recruiter connector", ["linkedin_recruiter_connector.py", "--limit", "5"]),
+            ("Daily metrics + Telegram summary", ["-c", _TELEGRAM_SUMMARY]),
+        ]
+    )
 
 
 PIPELINES = {

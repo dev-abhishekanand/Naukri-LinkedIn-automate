@@ -370,8 +370,8 @@ def _compute_all_metrics():
     ledger_data = {
         "verified_submitted": 225,
         "total_processed_records": processed_count or 2164,
-        "pending_sheet": sheet_data["pending"],
-        "review_required": sheet_data["review_required"],
+        "pending_sheet": sheet_data.get("pending", 0),
+        "review_required": sheet_data.get("review_required", 0),
         "skipped_search_cards": 19723,
         "total_unfiltered_raw_lines": 21788
     }
@@ -777,6 +777,16 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             self.handle_api_status()
             return
 
+        # 2b. Human review queue
+        if url_path == "/api/review":
+            try:
+                from core import review_queue
+                entries = review_queue.list_pending()
+                self.send_json({"success": True, "count": len(entries), "entries": entries})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status=500)
+            return
+
         # 4. Real-time Process Log Stream
         if url_path == "/api/run-status":
             with RUN_LOCK:
@@ -805,6 +815,28 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
                 self.wfile.write(b"Log file not found.")
+            return
+
+        # 5b. Download a generated resume
+        if url_path == "/api/resume/download":
+            query = urllib.parse.parse_qs(parsed.query)
+            name = query.get("name", [""])[0]
+            allowed = (PROJECT_DIR / "runtime" / "generated").resolve()
+            target = (PROJECT_DIR / name).resolve()
+            if allowed not in target.parents or not target.is_file():
+                self.send_error(404, "Generated resume not found")
+                return
+            content = target.read_bytes()
+            mime = (
+                "application/pdf" if target.suffix == ".pdf"
+                else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
             return
 
         # 6. Google Sheets 'Apply Yourself' Live Queue
@@ -894,6 +926,25 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
         }
         sessions["universal_ats"] = resolve_session_file("universal_ats").exists()
 
+        try:
+            from core import review_queue
+            review_pending = len(review_queue.list_pending())
+        except Exception:
+            review_pending = 0
+
+        last_run = None
+        try:
+            from datetime import datetime as _dt
+            logs = sorted(LOG_DIR.glob("*.log"), key=lambda p: p.stat().st_mtime, reverse=True) if LOG_DIR.exists() else []
+            if logs:
+                newest = logs[0]
+                last_run = {
+                    "name": newest.name,
+                    "time": _dt.fromtimestamp(newest.stat().st_mtime).strftime("%Y-%m-%d %H:%M"),
+                }
+        except Exception:
+            pass
+
         self.send_json({
             "candidate": {
                 "name": profile_data.get("full_name") or "Abhishek Anand",
@@ -919,6 +970,8 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             },
             "all_metrics": aggregated,
             "recent_applications": recent_apps,
+            "review_queue": {"pending": review_pending},
+            "last_run": last_run,
             "is_running": IS_RUNNING
         })
 
@@ -948,6 +1001,24 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched Evening Power Burst Pipeline (PID {proc.pid})"})
+            elif task_id == "naukri_run":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "naukri_apply.py", "--unattended", "--account", "primary", "--session", str(resolve_session_file("naukri")), "--profile", "profile.yaml"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                t = threading.Thread(target=_stream_process_output, args=(proc, "Naukri Auto-Apply"))
+                t.daemon = True
+                t.start()
+                self.send_json({"success": True, "message": f"🚀 Launched Naukri Auto-Apply (PID {proc.pid})"})
+            elif task_id == "linkedin_run":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_apply.py", "--unattended"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                t = threading.Thread(target=_stream_process_output, args=(proc, "LinkedIn Easy Apply"))
+                t.daemon = True
+                t.start()
+                self.send_json({"success": True, "message": f"🚀 Launched LinkedIn Easy Apply (PID {proc.pid})"})
+            elif task_id == "linkedin_post":
+                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_daily_post.py", "--unattended"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
+                t = threading.Thread(target=_stream_process_output, args=(proc, "LinkedIn Daily Post"))
+                t.daemon = True
+                t.start()
+                self.send_json({"success": True, "message": f"🚀 Launched LinkedIn Daily Post (PID {proc.pid})"})
             elif task_id == "linkedin_matched_jobs":
                 proc = subprocess.Popen([str(VENV_PYTHON), "-u", "linkedin_matched_jobs_apply.py"], cwd=str(PROJECT_DIR), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self.send_json({"success": True, "message": f"🚀 Launched LinkedIn Matched Jobs pipeline (PID {proc.pid})"})
@@ -1015,7 +1086,25 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": f"Unknown task_id: {task_id}"}, status=400)
             return
 
-        # 1b. Test Telegram Alert Notification
+        # 1b. Review queue triage (approve/reject only updates the record)
+        if url_path == "/api/review":
+            entry_id = (body.get("id") or "").strip()
+            action = (body.get("action") or "").lower()
+            if not entry_id or action not in ("approve", "reject"):
+                self.send_json({"success": False, "error": "id and action (approve|reject) are required"}, status=400)
+                return
+            try:
+                from core import review_queue
+                ok = review_queue.approve(entry_id) if action == "approve" else review_queue.reject(entry_id)
+                self.send_json({
+                    "success": ok,
+                    "message": f"Entry {entry_id} {action}d." if ok else f"No entry found with id {entry_id}.",
+                })
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status=500)
+            return
+
+        # 1c. Test Telegram Alert Notification
         if url_path == "/api/telegram/test":
             try:
                 from common.telegram_notifier import send_telegram_alert
@@ -1256,7 +1345,7 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 "instahyre": ".instahyre.com",
                 "cutshort": ".cutshort.io",
                 "wellfound": ".wellfound.com",
-                "hirist": ".hirist.tech"
+                "hirist": ".hirist.com"
             }
             def_domain = default_domains.get(portal, f".{portal}.com")
 
@@ -1433,6 +1522,47 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
             t.daemon = True
             t.start()
             self.send_json({"success": True, "message": "Application job launched", "pid": proc.pid})
+            return
+
+        # 17. Tailor a resume from a pasted job description
+        if url_path == "/api/resume/tailor":
+            jd = (body.get("job_description") or body.get("text") or "").strip()
+            if len(jd) < 40:
+                self.send_json({"success": False, "error": "Paste a fuller job description (at least 40 characters)."}, status=400)
+                return
+            try:
+                import time as _time
+                from common.base_resume import ensure_master_docx
+                from common.ats_pipeline import prepare_tailored_resume
+                from common.pdf_converter import convert_docx_to_pdf
+
+                out_dir = PROJECT_DIR / "runtime" / "generated"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                master = ensure_master_docx()
+                out_path = out_dir / f"Abhishek_Anand_Tailored_{int(_time.time())}.docx"
+                result = prepare_tailored_resume(
+                    job_description=jd,
+                    master_resume_path=str(master),
+                    output_path=str(out_path),
+                )
+
+                def _rel(path_value):
+                    try:
+                        return Path(path_value).resolve().relative_to(PROJECT_DIR.resolve()).as_posix()
+                    except Exception:
+                        return str(path_value)
+
+                docx_rel = _rel(result["tailored_resume_path"])
+                pdf_rel = _rel(convert_docx_to_pdf(result["tailored_resume_path"]))
+                self.send_json({
+                    "success": True,
+                    "docx": docx_rel,
+                    "pdf": pdf_rel,
+                    "keywords": (result.get("keywords") or [])[:40],
+                    "validation": result.get("validation", {}),
+                })
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status=500)
             return
 
         self.send_error(404, f"POST endpoint {url_path} not found")

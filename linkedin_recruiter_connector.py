@@ -20,7 +20,7 @@ from pathlib import Path
 from datetime import datetime
 
 from playwright.sync_api import sync_playwright
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 from common.linkedin_referral_helper import (
     load_referral_history,
     save_referral_history,
@@ -30,10 +30,10 @@ from common.linkedin_referral_helper import (
     extract_first_name
 )
 
-from common.paths import session_file as _resolve_session_file
+from common.paths import data_file, session_file as _resolve_session_file
 SESSION_FILE = _resolve_session_file("linkedin")
-QUEUE_FILE = Path("outreach_queue.json")
-OUTREACH_LOG = Path("outreach_log.csv")
+QUEUE_FILE = data_file("outreach_queue.json")
+OUTREACH_LOG = data_file("outreach_log.csv")
 
 def extract_recruiter_leads() -> list[dict]:
     """Collects recruiter profile URLs from outreach queue and log."""
@@ -104,56 +104,82 @@ def connect_with_recruiter(page, lead: dict, dry_run: bool = True) -> dict:
         print("[DRY-RUN] Preview only. Skipped live navigation.")
         return {"status": "DRY_RUN", "note": note}
 
-    # Live navigation
+    # Live navigation: the invite URL opens the connection dialog directly.
     try:
-        page.goto(profile_url, wait_until="domcontentloaded", timeout=45000)
+        vanity = clean_profile_url(profile_url).rstrip("/").split("/")[-1]
+        invite_url = f"https://www.linkedin.com/preload/custom-invite/?vanityName={vanity}"
+        page.goto(invite_url, wait_until="domcontentloaded", timeout=45000)
         time.sleep(3)
 
-        # Check if already 1st degree or pending
-        pending_btn = page.locator("button:has-text('Pending')").first
-        if pending_btn.count() > 0 and pending_btn.is_visible():
-            print("✓ Already requested (Invitation Pending).")
-            return {"status": "ALREADY_PENDING"}
+        if "authwall" in page.url or "/login" in page.url:
+            print("✗ LinkedIn session expired. Run: python login_capture.py linkedin")
+            return {"status": "SESSION_EXPIRED"}
 
-        message_btn = page.locator(".pvs-profile-actions button:has-text('Message')").first
-        connect_btn = page.locator(".pvs-profile-actions button:has-text('Connect'), button[aria-label*='Invite'][aria-label*='to connect']").first
+        def read_dialog() -> str:
+            return page.evaluate("""() => {
+                const dialogs = [...document.querySelectorAll('dialog, [role="dialog"], .artdeco-modal')]
+                    .filter(d => d.offsetWidth || d.offsetHeight);
+                const d = dialogs.find(x => /invitation|invite|connect/i.test(x.innerText)) || dialogs[0];
+                return d ? d.innerText : '';
+            }""")
 
-        # If connect button is hidden inside "More" menu
-        if connect_btn.count() == 0 or not connect_btn.is_visible():
-            more_btn = page.locator(".pvs-profile-actions button:has-text('More'), button[aria-label='More actions']").first
-            if more_btn.is_visible():
-                more_btn.click()
-                time.sleep(1)
-                connect_btn = page.locator("[role='menu'] div:has-text('Connect'), [role='menu'] span:has-text('Connect')").first
+        def click_dialog_button(names) -> str:
+            return page.evaluate("""(names) => {
+                const dialogs = [...document.querySelectorAll('dialog, [role="dialog"], .artdeco-modal')]
+                    .filter(d => d.offsetWidth || d.offsetHeight);
+                const d = dialogs.find(x => /invitation|invite|connect/i.test(x.innerText)) || dialogs[0];
+                if (!d) return null;
+                for (const name of names) {
+                    const b = [...d.querySelectorAll('button')].find(b =>
+                        (b.innerText || '').trim() === name || (b.getAttribute('aria-label') || '') === name);
+                    if (b) { b.click(); return name; }
+                }
+                return null;
+            }""", names)
 
-        if connect_btn.count() == 0 or not connect_btn.is_visible():
-            print("⚠️ 'Connect' button not directly available on profile.")
+        def fill_dialog_note(value: str) -> bool:
+            return page.evaluate("""(value) => {
+                const dialogs = [...document.querySelectorAll('dialog, [role="dialog"], .artdeco-modal')]
+                    .filter(d => d.offsetWidth || d.offsetHeight);
+                const d = dialogs.find(x => /invitation|invite|connect/i.test(x.innerText)) || dialogs[0];
+                const t = d && d.querySelector('textarea');
+                if (!t) return false;
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+                setter.call(t, value);
+                t.dispatchEvent(new Event('input', { bubbles: true }));
+                t.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+            }""", value)
+
+        dialog_text = read_dialog()
+        if not dialog_text:
+            print("⚠️ Invitation dialog did not open (already connected or pending?).")
             return {"status": "BUTTON_NOT_FOUND"}
 
-        connect_btn.click()
-        time.sleep(2)
+        if click_dialog_button(["Add a note"]):
+            time.sleep(2.5)
 
-        # Look for "Add a note" modal
-        add_note_btn = page.locator("button:has-text('Add a note'), button[aria-label*='Add a note']").first
-        if add_note_btn.is_visible(timeout=3000):
-            add_note_btn.click()
+        if fill_dialog_note(note):
             time.sleep(1)
-
-            textarea = page.locator("textarea[name='message'], #custom-message").first
-            if textarea.is_visible(timeout=3000):
-                textarea.fill(note)
-                time.sleep(1)
-
-        # Click Send invitation
-        send_btn = page.locator("button:has-text('Send'), button[aria-label*='Send invitation']").first
-        if send_btn.is_visible(timeout=3000):
-            send_btn.click()
-            time.sleep(3)
-            print(f"✓ Connection request sent successfully to {author}!")
-            return {"status": "SENT", "note": note}
+            if click_dialog_button(["Send", "Send invitation"]):
+                time.sleep(3)
+                print(f"✓ Connection request sent successfully to {author}!")
+                return {"status": "SENT", "note": note}
         else:
-            print("⚠️ Send button not visible on modal.")
-            return {"status": "SEND_NOT_FOUND"}
+            # Personalized notes unavailable (e.g. monthly custom-invite limit)
+            print("⚠️ Could not add a note - sending a plain invitation instead.")
+            click_dialog_button(["Dismiss"])
+            time.sleep(1)
+            page.goto(invite_url, wait_until="domcontentloaded", timeout=45000)
+            time.sleep(2.5)
+
+        if click_dialog_button(["Send without a note"]):
+            time.sleep(3)
+            print(f"✓ Plain connection request sent to {author} (no note).")
+            return {"status": "SENT_WITHOUT_NOTE"}
+
+        print("⚠️ Send button not visible on modal.")
+        return {"status": "SEND_NOT_FOUND"}
 
     except Exception as e:
         print(f"✗ Error during connection request: {e}")
@@ -175,7 +201,13 @@ def run_recruiter_connect(dry_run: bool = True, max_leads: int = 3):
     print(f"Total extracted recruiter leads: {len(leads)}")
     print(f"Previously contacted profiles: {len(history)}")
 
-    uncontacted = [l for l in leads if not is_already_contacted(l["profile_url"], history)]
+    successful_statuses = {"SENT", "SENT_WITHOUT_NOTE", "PENDING", "ALREADY_PENDING"}
+
+    def _truly_contacted(url: str) -> bool:
+        entry = history.get(clean_profile_url(url)) or {}
+        return entry.get("status") in successful_statuses
+
+    uncontacted = [l for l in leads if not _truly_contacted(l["profile_url"])]
     print(f"Available new leads to contact: {len(uncontacted)}")
 
     if not uncontacted:
@@ -193,7 +225,7 @@ def run_recruiter_connect(dry_run: bool = True, max_leads: int = 3):
     # Live Playwright execution
     with sync_playwright() as p:
         browser = launch_chrome_browser(p, browser_mode="headless")
-        context = browser.new_context(storage_state=str(SESSION_FILE))
+        context = create_stealth_context(browser, storage_state=str(SESSION_FILE))
         page = context.new_page()
 
         try:
@@ -218,9 +250,9 @@ def run_recruiter_connect(dry_run: bool = True, max_leads: int = 3):
             browser.close()
 
 if __name__ == "__main__":
-    is_live = "--live" in sys.argv
-    limit = 3
-    for a in sys.argv:
-        if a.startswith("--limit="):
-            limit = int(a.split("=")[1])
-    run_recruiter_connect(dry_run=not is_live, max_leads=limit)
+    import argparse
+    parser = argparse.ArgumentParser(description="Send LinkedIn connection requests to recruiter leads")
+    parser.add_argument("--live", action="store_true", help="Actually send requests (default is dry run)")
+    parser.add_argument("--limit", type=int, default=3, help="Maximum leads to contact this run")
+    args = parser.parse_args()
+    run_recruiter_connect(dry_run=not args.live, max_leads=args.limit)

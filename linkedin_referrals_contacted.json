@@ -1,0 +1,66 @@
+{
+  "https://www.linkedin.com/in/ssoni98": {
+    "author": "Shashank Soni",
+    "company": "Hiring Organization",
+    "role": "Next.js Developer",
+    "status": "SENT_WITHOUT_NOTE",
+    "note": "",
+    "timestamp": "2026-12-08T16:00:04.849754"
+  },
+  "https://www.linkedin.com/in/sumit-srivastav-5a8552184": {
+    "author": "Sumit Srivastav",
+    "company": "Hiring Organization",
+    "role": "React Developer",
+    "status": "SEND_NOT_FOUND",
+    "note": "",
+    "timestamp": "2026-12-08T14:10:44.022936"
+  },
+  "https://www.linkedin.com/in/ayyappa-p": {
+    "author": "Ayyappa P",
+    "company": "Hiring Organization",
+    "role": "React Developer",
+    "status": "ERROR",
+    "note": "",
+    "timestamp": "2026-12-08T14:21:15.468032"
+  },
+  "https://www.linkedin.com/in/devashish-barua-58209899": {
+    "author": "Devashish Barua",
+    "company": "Hiring Organization",
+    "role": "Frontend Developer",
+    "status": "SEND_NOT_FOUND",
+    "note": "",
+    "timestamp": "2026-12-08T15:23:11.053692"
+  },
+  "https://www.linkedin.com/in/arijit-datta-209b13190": {
+    "author": "Arijit Datta",
+    "company": "Hiring Organization",
+    "role": "Frontend Engineer",
+    "status": "SEND_NOT_FOUND",
+    "note": "",
+    "timestamp": "2026-12-08T15:23:52.719286"
+  },
+  "https://www.linkedin.com/in/aman-kumar-tdm": {
+    "author": "Aman Kumar",
+    "company": "Hiring Organization",
+    "role": "Next.js Developer",
+    "status": "SEND_NOT_FOUND",
+    "note": "",
+    "timestamp": "2026-12-08T15:30:38.314716"
+  },
+  "https://www.linkedin.com/in/theinsanegeek": {
+    "author": "Ramneek Virendra",
+    "company": "Omniful Technologies",
+    "role": "Next.js Developer",
+    "status": "NOTE_LIMIT_REACHED",
+    "note": "",
+    "timestamp": "2026-12-08T15:39:13.092427"
+  },
+  "https://www.linkedin.com/in/parth-pindiwala-18747519a": {
+    "author": "Parth Pindiwala",
+    "company": "Hiring Organization",
+    "role": "Full Stack JavaScript Developer",
+    "status": "NOTE_LIMIT_REACHED",
+    "note": "",
+    "timestamp": "2026-12-08T15:39:37.506378"
+  }
+}

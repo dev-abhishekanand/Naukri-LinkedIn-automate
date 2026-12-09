@@ -62,6 +62,12 @@ def refresh_naukri_resume(profile: Profile, session_filename: str = SESSION_FILE
     if not resume_path.is_absolute():
         resume_path = Path(__file__).resolve().parent / resume_filename
     if not resume_path.exists():
+        # Fall back to the PDF resume when the configured DOCX is absent.
+        fallback = Path(__file__).resolve().parent / "Abhishek_Anand_Resume.pdf"
+        if fallback.exists():
+            print(f"Configured resume '{resume_filename}' not found - using '{fallback.name}' instead.")
+            resume_path = fallback
+    if not resume_path.exists():
         print(f"ERROR: Resume file not found at {resume_path}.")
         print("Ensure the file exists in the project root matching resume_file_name.")
         return False

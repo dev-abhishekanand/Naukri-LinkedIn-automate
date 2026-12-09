@@ -37,7 +37,7 @@ LOGIN_URLS = {
     "instahyre": "https://www.instahyre.com/login/",
     "cutshort": "https://cutshort.io/login",
     "wellfound": "https://wellfound.com/login",
-    "hirist": "https://www.hirist.tech/candidate/login",
+    "hirist": "https://www.hirist.com/",
 }
 
 SESSION_FILES = {

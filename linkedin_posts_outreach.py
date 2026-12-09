@@ -19,7 +19,7 @@ from pathlib import Path
 
 import json
 from playwright.sync_api import sync_playwright
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.ats_pipeline import prepare_tailored_resume
 from common.cold_email_drafter import draft_cold_email
@@ -227,12 +227,15 @@ def scrape_posts(page, role: str) -> list[dict]:
             const seenUrns = new Set();
             return feedNodes.map(n => {
                 let container = n.parentElement;
-                for (let i = 0; i < 6; i++) {
-                    if (container && container.innerText && container.innerText.length > 200 && container.getAttribute("componentkey")) {
+                let anchorContainer = null;
+                for (let i = 0; i < 8 && container; i++) {
+                    if (container.querySelector && container.querySelector("a[href*='/in/'], a[href*='/feed/update/'], a[href*='/activity/']")) {
+                        anchorContainer = container;
                         break;
                     }
-                    if (container && container.parentElement) container = container.parentElement;
+                    container = container.parentElement;
                 }
+                if (anchorContainer) container = anchorContainer;
                 if (!container) return null;
 
                 const lines = container.innerText.split("\\n").map(l => l.trim()).filter(Boolean);
@@ -294,7 +297,7 @@ def gather_and_queue_posts(target_role_filter: str | None = None, max_posts: int
     with sync_playwright() as p:
         browser_mode = profile.data.get("browser_mode", "minimized")
         browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=150)
-        context = browser.new_context(storage_state=SESSION_FILE)
+        context = create_stealth_context(browser, storage_state=SESSION_FILE)
         page = context.new_page()
 
         for role in roles:
@@ -602,7 +605,7 @@ def run_outreach(
     with sync_playwright() as p:
         browser_mode = profile.data.get("browser_mode", "minimized")
         browser = launch_chrome_browser(p, browser_mode=browser_mode, slow_mo=150)
-        context = browser.new_context(storage_state=SESSION_FILE)
+        context = create_stealth_context(browser, storage_state=SESSION_FILE)
         page = context.new_page()
 
         for role in roles:

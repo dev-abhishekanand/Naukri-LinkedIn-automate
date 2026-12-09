@@ -31,7 +31,7 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.ats_pipeline import prepare_tailored_resume
 from common.pdf_converter import convert_docx_to_pdf
@@ -678,7 +678,7 @@ def run_external_applier(batch_size: int = 5, timeout_seconds: int = 60, dry_run
     processed_count = 0
     with sync_playwright() as p:
         browser = launch_chrome_browser(p, browser_mode="minimized")
-        context = browser.new_context(storage_state=storage_state) if storage_state else browser.new_context()
+        context = create_stealth_context(browser, storage_state=storage_state) if storage_state else create_stealth_context(browser)
         if session_linkedin.exists():
             try:
                 li_data = json.loads(session_linkedin.read_text())

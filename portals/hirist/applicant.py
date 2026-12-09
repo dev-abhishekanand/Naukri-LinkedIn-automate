@@ -23,8 +23,11 @@ class HiristApplicant(BaseJobPortal):
         session_file: str = None,
         user_data_dir: Optional[str] = None
     ):
-        from common.paths import session_file as _resolve_session_file
+        from common.paths import browser_profile, session_file as _resolve_session_file
         session_file = session_file or str(_resolve_session_file("hirist"))
+        # Hirist auth is only reliable inside the persistent Chrome profile that
+        # login_capture.py used, so reuse it instead of a fresh cookie context.
+        user_data_dir = user_data_dir or str(browser_profile("chrome_profile_hirist"))
         super().__init__(
             profile=profile,
             tracker=tracker,
@@ -48,6 +51,19 @@ class HiristApplicant(BaseJobPortal):
             if "login" in self.page.url.lower():
                 return False
 
+            # The modern site exposes its auth state in the Next.js payload.
+            live_auth = self.page.evaluate("""() => {
+                try {
+                    const el = document.getElementById('__NEXT_DATA__');
+                    if (!el) return null;
+                    const st = JSON.parse(el.textContent)?.props?.pageProps?.initialState;
+                    return st?.auth?.isLoggedIn ?? null;
+                } catch (e) { return null; }
+            }""")
+            if live_auth is not None:
+                return bool(live_auth)
+
+            # Legacy fallback for older markup.
             badge = self.page.locator(selectors.PROFILE_BADGE).first
             return badge.count() > 0 and badge.is_visible()
         except Exception:

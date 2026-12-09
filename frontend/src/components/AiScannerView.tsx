@@ -21,6 +21,10 @@ function AiScannerView({ statusData = {} }: any) {
   const [directApplyReceipt, setDirectApplyReceipt] = useState<any>(null);
   const [copied, setCopied] = useState('');
 
+  const [jdText, setJdText] = useState('');
+  const [buildingResume, setBuildingResume] = useState(false);
+  const [resumeResult, setResumeResult] = useState<any>(null);
+
   const existingUrls = useMemo<Set<string>>(
     () => new Set<string>(
       (statusData?.recent_applications || [])
@@ -161,6 +165,26 @@ function AiScannerView({ statusData = {} }: any) {
     }
   };
 
+  const buildResume = async () => {
+    if (jdText.trim().length < 40) return alert("Paste a fuller job description.");
+    setBuildingResume(true);
+    setResumeResult(null);
+    try {
+      const res = await fetch('/api/resume/tailor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_description: jdText })
+      });
+      const d = await res.json();
+      if (d.success) setResumeResult(d);
+      else alert(d.error || 'Failed to build resume');
+    } catch (e) {
+      alert('Error: ' + e);
+    } finally {
+      setBuildingResume(false);
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Paste input */}
@@ -190,6 +214,45 @@ function AiScannerView({ statusData = {} }: any) {
         <div className="p-3 rounded-xl bg-slate-900/60 border border-white/5 text-[11px] text-slate-400 leading-relaxed">
           <strong className="text-slate-300">What gets detected:</strong> recruiter emails, apply links, your matching skills, experience mismatch, duplicates against recent applications, company/recruiter name, location, and whether the post asks for CTC / notice details.
         </div>
+      </div>
+
+      {/* Resume builder from a pasted JD */}
+      <div className="glass-card p-6 rounded-2xl space-y-3 h-fit">
+        <div>
+          <h3 className="font-bold text-base text-white flex items-center gap-2">
+            <span>📄</span> Resume Builder from Job Description
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            Paste a JD - a tailored resume is generated from your attached base resume.
+          </p>
+        </div>
+        <textarea
+          rows={6}
+          value={jdText}
+          onChange={e => setJdText(e.target.value)}
+          placeholder="Paste the full job description here..."
+          className="w-full bg-slate-900 border border-white/10 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-brand-500 font-mono custom-scrollbar"
+        />
+        <button
+          onClick={buildResume}
+          disabled={buildingResume || jdText.trim().length < 40}
+          className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold text-xs transition">
+          {buildingResume ? '⏳ Generating tailored resume…' : '⚡ Generate Tailored Resume'}
+        </button>
+        {resumeResult && (
+          <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-xs space-y-2">
+            <div className="text-emerald-300 font-semibold">✓ Resume generated</div>
+            <div className="flex flex-wrap gap-2">
+              <a href={`/api/resume/download?name=${encodeURIComponent(resumeResult.pdf)}`} className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px]">⬇ PDF</a>
+              <a href={`/api/resume/download?name=${encodeURIComponent(resumeResult.docx)}`} className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-[11px] border border-white/10">⬇ DOCX</a>
+            </div>
+            {resumeResult.keywords?.length > 0 && (
+              <div className="text-[10px] text-slate-400 font-mono leading-relaxed">
+                Keywords: {resumeResult.keywords.slice(0, 12).join(', ')}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Live analysis */}

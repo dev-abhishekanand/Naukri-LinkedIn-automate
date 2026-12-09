@@ -79,48 +79,66 @@ class WellfoundApplicant(BaseJobPortal):
         location: Optional[str] = None,
         freshness_days: Optional[int] = None
     ) -> List[Dict[str, Any]]:
-        """Scans matching startup opportunities on Wellfound."""
+        """Discovers startup jobs from the Wellfound listings page."""
         if not self.page:
             self.start_session()
 
-        target_role = role or self.profile.role or "Frontend Developer"
+        target_role = role or "Frontend Developer"
         print(f"[Wellfound] Navigating to jobs feed for role: '{target_role}'...")
 
         self.page.goto(selectors.JOBS_URL, timeout=45000, wait_until="domcontentloaded")
         human_delay(3.0, 4.5)
+        try:
+            self.page.evaluate("window.scrollBy(0, 1500)")
+            human_delay(1.5, 2.5)
+        except Exception:
+            pass
 
         if not self.is_logged_in():
             raise PermissionError("Wellfound session expired or unauthenticated. Run 'python login_capture.py wellfound' to authenticate.")
 
-        cards = self.page.locator(selectors.JOB_CARDS).all()
-        print(f"[Wellfound] Found {len(cards)} listings on feed.")
+        raw_jobs = self.page.evaluate("""() => {
+            const seen = new Set();
+            const out = [];
+            [...document.querySelectorAll('a[href^="/jobs/"]')].forEach(a => {
+                const href = a.getAttribute('href');
+                if (!/^\\/jobs\\/\\d+/.test(href) || seen.has(href)) return;
+                seen.add(href);
+                const card = a.closest('div.mb-6, [class*="jobListing"], li') || a.parentElement;
+                const text = card ? card.innerText : '';
+                const lines = text.split('\\n').map(l => l.trim()).filter(Boolean);
+                const compA = card ? card.querySelector('a[href^="/company/"]') : null;
+                out.push({
+                    href: 'https://wellfound.com' + href,
+                    company: compA ? compA.innerText.trim() : '',
+                    lines
+                });
+            });
+            return out;
+        }""")
+        print(f"[Wellfound] Found {len(raw_jobs)} job link(s) on feed.")
 
         discovered = []
-        for idx, card in enumerate(cards):
-            try:
-                title_el = card.locator(selectors.JOB_TITLE).first
-                comp_el = card.locator(selectors.COMPANY_NAME).first
-                apply_btn = card.locator(selectors.APPLY_TRIGGER).first
-
-                if title_el.count() == 0 or apply_btn.count() == 0:
-                    continue
-
-                title = title_el.inner_text().strip()
-                company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Startup"
-
-                if not any(k in title.lower() for k in ["frontend", "front end", "react", "next", "ui developer", "javascript"]):
-                    continue
-
-                job_id = f"wf_{idx}_{re.sub(r'[^a-zA-Z0-9]', '', company)[:10]}"
-                discovered.append({
-                    "job_id": job_id,
-                    "title": title,
-                    "company": company,
-                    "element": card
-                })
-            except Exception:
+        for idx, job in enumerate(raw_jobs):
+            lines = job.get("lines") or []
+            title = next(
+                (line for line in lines
+                 if line.lower() not in ("apply on wellfound", "save", "learn more") and len(line) > 2),
+                "",
+            )
+            if not title:
                 continue
+            if not any(k in title.lower() for k in ["frontend", "front end", "react", "next", "ui", "javascript", "full stack", "software engineer"]):
+                continue
+            discovered.append({
+                "job_id": f"wf_{idx}_{re.sub(r'[^a-zA-Z0-9]', '', job.get('href', ''))[-8:]}",
+                "title": title[:120],
+                "company": job.get("company") or "Startup",
+                "url": job.get("href"),
+                "element": None,
+            })
 
+        print(f"[Wellfound] {len(discovered)} listing(s) match the target role filter.")
         return discovered
 
     def apply_to_job(self, job_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -138,7 +156,10 @@ class WellfoundApplicant(BaseJobPortal):
             if apply_btn.count() == 0 or not apply_btn.is_visible():
                 return {"status": "ALREADY_APPLIED", "reason": "Already applied to this listing."}
 
-            apply_btn.click()
+            try:
+                apply_btn.click(timeout=8000)
+            except Exception:
+                apply_btn.evaluate("el => el.click()")
             human_delay(2.0, 3.0)
 
             # Application modal
@@ -152,7 +173,10 @@ class WellfoundApplicant(BaseJobPortal):
 
                 submit_btn = modal.locator(selectors.SUBMIT_BUTTON).first
                 if submit_btn.count() > 0 and submit_btn.is_visible():
-                    submit_btn.click()
+                    try:
+                        submit_btn.click(timeout=8000)
+                    except Exception:
+                        submit_btn.evaluate("el => el.click()")
                     human_delay(3.0, 4.5)
 
             # Verify receipt
@@ -182,7 +206,10 @@ class WellfoundApplicant(BaseJobPortal):
         for job in discovered:
             if applied_count >= limit:
                 break
-            res = self.apply_to_job(job)
+            if job.get("element") is None:
+                res = self.apply_by_url(job["url"])
+            else:
+                res = self.apply_to_job(job)
             results.append(res)
             if res.get("status") == "APPLIED":
                 applied_count += 1

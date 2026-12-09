@@ -2,9 +2,9 @@
 Hirist.tech Portal DOM Selectors & Endpoints
 """
 
-BASE_URL = "https://www.hirist.tech"
-JOBS_URL = "https://www.hirist.tech/c/frontend-developer-jobs.html"
-LOGIN_URL = "https://www.hirist.tech/login"
+BASE_URL = "https://www.hirist.com"
+JOBS_URL = "https://www.hirist.com/c/frontend-development-jobs?minexp=2&maxexp=3"
+LOGIN_URL = "https://www.hirist.com/login"
 
 # Authentication
 PROFILE_BADGE = ".user-profile, .profile-name, .nav-user, a[href*='/candidate/']"

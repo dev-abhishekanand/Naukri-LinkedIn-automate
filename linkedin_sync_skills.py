@@ -18,7 +18,7 @@ import sys
 import time
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
-from common.browser_factory import launch_chrome_browser
+from common.browser_factory import launch_chrome_browser, create_stealth_context
 
 from common.profile import Profile
 
@@ -134,7 +134,7 @@ def sync_linkedin_skills(profile: Profile, dry_run: bool = False, limit: int | N
 
     with sync_playwright() as p:
         browser = launch_chrome_browser(p, browser_mode="minimized")
-        context = browser.new_context(storage_state=str(session_path))
+        context = create_stealth_context(browser, storage_state=str(session_path))
         page = context.new_page()
 
         try:
