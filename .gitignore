@@ -84,12 +84,12 @@ user_details.html
 *audit*.json
 *dump*.json
 
-# Frontend node_modules
+# Frontend node_modules & build output
 frontend/node_modules/
 frontend/.vite/
+web/dist/
 
 # Do not ignore PWA web app icons
 !frontend/public/*.png
-!web/dist/*.png
 
 

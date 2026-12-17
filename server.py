@@ -787,6 +787,35 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"success": False, "error": str(e)}, status=500)
             return
 
+        # 2c. Pipeline steps + last run results
+        if url_path == "/api/pipelines":
+            try:
+                import re as _re
+                from datetime import datetime as _dt
+                from scripts.burst_runner import PIPELINES
+
+                pipelines = {}
+                for name, (steps_fn, lock_name) in PIPELINES.items():
+                    if name not in ("morning", "evening"):
+                        continue
+                    steps = [label for label, _ in steps_fn()]
+                    logs = sorted(LOG_DIR.glob(f"{lock_name}_*.log"), key=lambda p: p.stat().st_mtime, reverse=True) if LOG_DIR.exists() else []
+                    last_run = None
+                    results = {}
+                    if logs:
+                        newest = logs[0]
+                        last_run = {"time": _dt.fromtimestamp(newest.stat().st_mtime).strftime("%Y-%m-%d %H:%M"), "file": newest.name}
+                        text = newest.read_text(encoding="utf-8", errors="replace")
+                        for line in text.splitlines():
+                            match = _re.search(r"\[(OK|FAIL)\]\s+(.+?)\s+\(exit\s+(-?\d+)\)", line)
+                            if match:
+                                results[match.group(2).strip()] = "OK" if match.group(1) == "OK" else f"FAIL ({match.group(3)})"
+                    pipelines[name] = {"steps": steps, "last_run": last_run, "results": results}
+                self.send_json({"success": True, "pipelines": pipelines})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status=500)
+            return
+
         # 4. Real-time Process Log Stream
         if url_path == "/api/run-status":
             with RUN_LOCK:
@@ -796,25 +825,6 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                     "logs": RUN_LOGS[-150:],
                     "total_log_lines": len(RUN_LOGS)
                 })
-            return
-
-        # 5. Read Specific Scheduler Log
-        if url_path == "/api/log":
-            query = urllib.parse.parse_qs(parsed.query)
-            log_name = query.get("name", [""])[0]
-            clean_name = os.path.basename(log_name)
-            log_path = LOG_DIR / clean_name
-            if log_path.exists() and log_path.is_file():
-                content = log_path.read_text(encoding="utf-8", errors="replace")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
-                self.send_header("Access-Control-Allow-Origin", "*")
-                self.end_headers()
-                self.wfile.write(content.encode("utf-8"))
-            else:
-                self.send_response(404)
-                self.end_headers()
-                self.wfile.write(b"Log file not found.")
             return
 
         # 5b. Download a generated resume
@@ -1034,12 +1044,6 @@ class UnifiedDashboardHandler(BaseHTTPRequestHandler):
                 t.daemon = True
                 t.start()
                 self.send_json({"success": True, "message": f"🚀 Launched LinkedIn Recruiter Connector (PID {proc.pid})"})
-            elif task_id == "telegram_sweep":
-                proc = subprocess.Popen([str(VENV_PYTHON), "-u", "telegram_jobs_listener.py"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
-                t = threading.Thread(target=_stream_process_output, args=(proc, "Telegram Hiring Channels Scanner"))
-                t.daemon = True
-                t.start()
-                self.send_json({"success": True, "message": f"🚀 Launched Telegram Channels Sweep (PID {proc.pid})"})
             elif task_id == "cutshort_run":
                 proc = subprocess.Popen([str(VENV_PYTHON), "-u", "main.py", "run", "--portal", "cutshort", "--limit", "5", "--yes"], cwd=str(PROJECT_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
                 t = threading.Thread(target=_stream_process_output, args=(proc, "Cutshort Auto-Apply Batch"))

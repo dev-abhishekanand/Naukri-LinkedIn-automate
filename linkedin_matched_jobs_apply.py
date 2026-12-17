@@ -418,7 +418,7 @@ def harvest_matched_jobs(page, max_jobs: int = 300) -> List[Dict[str, Any]]:
             time.sleep(1.5)
 
             # Extract job cards
-            cards = page.evaluate("""
+            cards = page.evaluate(r"""
                 () => {
                     const list = [];
                     const seenIds = new Set();

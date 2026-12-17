@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import AiScannerView from "./AiScannerView";
 
 const SESSION_PORTALS = [
@@ -19,6 +19,62 @@ const APPLY_PORTALS = [
   { portal: "hirist", label: "Hirist", session: "hirist" },
   { portal: "instahyre", label: "Instahyre", session: "instahyre" },
 ];
+
+function PipelineStatus() {
+  const [data, setData] = useState<any>(null);
+
+  useEffect(() => {
+    fetch('/api/pipelines')
+      .then(r => r.json())
+      .then(d => { if (d.success) setData(d.pipelines); })
+      .catch(() => {});
+  }, []);
+
+  if (!data) return null;
+
+  const renderPipeline = (name: string) => {
+    const pipeline = data[name];
+    if (!pipeline) return null;
+    return (
+      <div key={name} className="bg-slate-900/70 p-4 rounded-xl border border-white/5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-white">{name === 'morning' ? '🌅 Morning' : '🌆 Evening'} pipeline</span>
+          <span className="text-[10px] font-mono text-slate-500 truncate">
+            {pipeline.last_run ? `last run ${pipeline.last_run.time}` : 'never run'}
+          </span>
+        </div>
+        <ul className="space-y-1">
+          {pipeline.steps.map((step: string) => {
+            const result = pipeline.results[step];
+            const icon = result === 'OK' ? '✓' : result ? '✗' : '○';
+            const tone = result === 'OK' ? 'text-emerald-400' : result ? 'text-rose-400' : 'text-slate-600';
+            return (
+              <li key={step} className="flex items-center gap-2 text-[11px]">
+                <span className={`${tone} font-bold w-3 shrink-0`}>{icon}</span>
+                <span className={result ? 'text-slate-300' : 'text-slate-500'}>{step}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  };
+
+  return (
+    <section className="glass-card p-5 rounded-2xl border border-white/10 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold text-sm text-white flex items-center gap-2">
+          <span>🧭</span> Pipeline steps &amp; completion
+        </h3>
+        <span className="text-[10px] font-mono text-slate-500">✓ done · ✗ failed · ○ not run</span>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {renderPipeline('morning')}
+        {renderPipeline('evening')}
+      </div>
+    </section>
+  );
+}
 
 function CommandCenterHub({ metrics = {}, meetingsData = [], statusData = {}, runStatus = {}, onOpenDrawer }: any) {
   const [showPostContent, setShowPostContent] = useState(false);
@@ -148,6 +204,8 @@ function CommandCenterHub({ metrics = {}, meetingsData = [], statusData = {}, ru
         </div>
       </section>
 
+      <PipelineStatus />
+
       {/* ── QUICK PASTE ───────────────────────────────────────────────── */}
       <section>
         <AiScannerView statusData={statusData} />
@@ -186,9 +244,6 @@ function CommandCenterHub({ metrics = {}, meetingsData = [], statusData = {}, ru
         </div>
 
         <div className="flex flex-wrap gap-2 pt-1 border-t border-white/5">
-          <button onClick={() => triggerTask("telegram_sweep")} className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-semibold border border-emerald-500/20">
-            📱 Telegram sweep
-          </button>
           <button
             onClick={async () => {
               const res = await fetch("/api/telegram/test", { method: "POST" });

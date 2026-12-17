@@ -258,9 +258,13 @@ class UniversalATSApplicant(BaseJobPortal):
         effective_resume = resume_path
         if auto_tailor and not effective_resume and (title or company):
             try:
-                from core.resume_tailor import tailor_resume_for_job
-                tailor_res = tailor_resume_for_job(company=company, job_title=title, job_description=jd_text)
-                effective_resume = tailor_res.get("chosen_resume_path")
+                from core.ats_engine import tailor_resume
+                tailor_res = tailor_resume(job_description=jd_text, company=company, job_title=title)
+                effective_resume = (
+                    tailor_res.get("chosen_resume_path")
+                    or tailor_res.get("pdf_path")
+                    or tailor_res.get("tailored_docx_path")
+                )
                 if effective_resume:
                     print(f"[Universal ATS] Tailored resume ready: {Path(effective_resume).name}")
             except Exception as e:

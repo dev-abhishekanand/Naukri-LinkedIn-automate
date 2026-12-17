@@ -190,7 +190,6 @@ def _evening_steps():
     return (
         _naukri_headline_steps()
         + [
-            ("Telegram hiring channel sweep", ["telegram_jobs_listener.py"]),
             ("LinkedIn daily post", ["linkedin_daily_post.py", "--unattended"]),
             ("External ATS apply runner", ["external_apply_runner.py", "--batch-size", "10", "--timeout", "60"]),
             ("Google Sheet 'Apply Yourself' queue", ["main.py", "sheet-sync", "--limit", "5", "--yes"]),
