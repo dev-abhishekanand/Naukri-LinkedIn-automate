@@ -1259,59 +1259,76 @@ def auto_apply_instahyre(
                 print("[instahyre-apply] ERROR: Not logged in. Click Connect / Re-login on Instahyre first.")
                 return 0
 
-            for _ in range(4):
-                page.evaluate("window.scrollBy(0, 800)")
-                page.wait_for_timeout(500)
-
-            cards = page.locator(".employer-block, .opportunity-card, div[ng-repeat*='opportunity']").all()
-            print(f"[instahyre-apply] Found {len(cards)} opportunities on Instahyre.")
-
-            for card in cards:
+            for batch in range(6):
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                try:
-                    txt = card.inner_text().strip()
-                    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
-                    first_line = lines[0] if lines else "Instahyre Role"
-                    parts = [p.strip() for p in first_line.split(" - ", 1)]
-                    company = parts[0] if len(parts) > 1 else (lines[1] if len(lines) > 1 else "Company")
-                    title = parts[1] if len(parts) > 1 else first_line
-                    link_el = card.locator("a").first
-                    href = link_el.get_attribute("href") if link_el.count() > 0 else page.url
-                    if href and href.startswith("/"):
-                        href = "https://www.instahyre.com" + href
-                    href = href or page.url
+                for _ in range(3):
+                    page.evaluate("window.scrollBy(0, 800)")
+                    page.wait_for_timeout(400)
 
-                    key = _job_key(title, company)
-                    if key in seen_keys:
-                        continue
-                    seen_keys.add(key)
+                cards = page.locator(".employer-block, .opportunity-card, div[ng-repeat*='opportunity']").all()
+                print(f"[instahyre-apply] Batch {batch + 1}: Found {len(cards)} opportunities on Instahyre.")
 
-                    score = _score_job(title, txt, profile)
-                    if score < 3:
-                        _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
-                        continue
+                new_in_batch = 0
+                for card in cards:
+                    if applied_count >= max_apply or time.time() >= deadline:
+                        break
+                    try:
+                        txt = card.inner_text().strip()
+                        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+                        first_line = lines[0] if lines else "Instahyre Role"
+                        parts = [p.strip() for p in first_line.split(" - ", 1)]
+                        company = parts[0] if len(parts) > 1 else (lines[1] if len(lines) > 1 else "Company")
+                        title = parts[1] if len(parts) > 1 else first_line
+                        link_el = card.locator("a").first
+                        href = link_el.get_attribute("href") if link_el.count() > 0 else page.url
+                        if href and href.startswith("/"):
+                            href = "https://www.instahyre.com" + href
+                        href = href or page.url
 
-                    view_btn = card.locator("button:has-text('View'), a:has-text('View')").first
-                    if view_btn.count() > 0:
-                        view_btn.click()
-                        page.wait_for_timeout(1500)
+                        key = _job_key(title, company)
+                        if key in seen_keys:
+                            continue
+                        seen_keys.add(key)
+                        new_in_batch += 1
 
-                    apply_btn = page.locator("button:has-text('Apply'):visible, a:has-text('Apply'):visible").first
-                    if apply_btn.count() > 0:
-                        apply_btn.click()
-                        page.wait_for_timeout(1500)
-                        applied_count += 1
-                        _add_applied_job(title, company, href, f"<={max_age_days}d", score, INSTAHYRE_APPLIED_PATH, INSTAHYRE_TRACKER_PATH)
-                        print(f"[instahyre-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title} ({company})")
-                        page.keyboard.press("Escape")
-                        page.wait_for_timeout(500)
-                    else:
-                        _add_manual_job(title, company, href, f"<={max_age_days}d", "Manual apply required", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
-                        page.keyboard.press("Escape")
+                        score = _score_job(title, txt, profile)
+                        if score < 3:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
+                            continue
+
+                        view_btn = card.locator("button:has-text('View'), a:has-text('View')").first
+                        if view_btn.count() > 0:
+                            view_btn.scroll_into_view_if_needed()
+                            view_btn.click()
+                            page.wait_for_timeout(1500)
+
+                        apply_btn = page.locator("button:has-text('Apply'):visible, a:has-text('Apply'):visible").first
+                        if apply_btn.count() > 0:
+                            apply_btn.click()
+                            page.wait_for_timeout(1500)
+                            applied_count += 1
+                            _add_applied_job(title, company, href, f"<={max_age_days}d", score, INSTAHYRE_APPLIED_PATH, INSTAHYRE_TRACKER_PATH)
+                            print(f"[instahyre-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title} ({company})")
+                        else:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "Manual apply required", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
+                        close_btn = page.locator(".modal button.close:visible, button[aria-label='Close']:visible").first
+                        if close_btn.count() > 0:
+                            close_btn.click()
+                        else:
+                            page.keyboard.press("Escape")
                         page.wait_for_timeout(400)
-                except Exception:
-                    continue
+                    except Exception:
+                        page.keyboard.press("Escape")
+                        continue
+
+                load_more = page.locator("button:has-text('Show more'), button:has-text('Load more'), a:has-text('Next'), li.next a").first
+                if load_more.count() > 0 and load_more.is_visible():
+                    load_more.scroll_into_view_if_needed()
+                    load_more.click()
+                    page.wait_for_timeout(2500)
+                elif new_in_batch == 0:
+                    break
 
             print(f"[instahyre-apply] Done. Total applied: {applied_count}")
             return applied_count
