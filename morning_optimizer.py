@@ -31,7 +31,7 @@ def build_optimized_headline(profile: dict, max_len: int = 220) -> str:
     ]
     exp = profile.get("experience_years")
     exp_part = f"{exp}+ Yrs | " if exp else ""
-    text = f"{exp_part}{' | '.join(roles[:2])} | {' • '.join(skills[:7])} | UI Performance"
+    text = f"{exp_part}{' | '.join(roles[:2])} | {' • '.join(skills[:7])} | UI Performance | Core Web Vitals"
     return text[:max_len]
 
 
@@ -41,15 +41,15 @@ def build_optimized_summary(profile: dict) -> str:
         f"Results-driven {roles} specializing in building scalable, high-performance web applications. "
         "Core stack: React.js, Next.js, TypeScript, JavaScript (ES6+), Redux, Zustand, Tailwind CSS, HTML5, CSS3, "
         "RESTful APIs, GraphQL, Node.js, and Git. Proven focus on Core Web Vitals, bundle optimization, "
-        "responsive UI/UX, and clean component architecture."
+        "responsive UI/UX, CI/CD pipelines, and clean component architecture."
     )
 
 
 def make_dated_resume() -> Path:
     if not RESUME_SRC.exists():
         raise FileNotFoundError(f"Resume not found: {RESUME_SRC}")
-    date_tag = datetime.now().strftime("%d%b%Y")
-    dated_path = ROOT_DIR / f"Abhishek_Anand_Resume_{date_tag}.pdf"
+    date_tag = datetime.now().strftime("%d_%B_%Y")
+    dated_path = ROOT_DIR / f"Abhishek_Anand_{date_tag}.pdf"
     shutil.copy2(RESUME_SRC, dated_path)
     return dated_path
 
