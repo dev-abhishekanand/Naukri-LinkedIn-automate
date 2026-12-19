@@ -154,9 +154,14 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                 skill_input = page.locator("#keySkillSugg, input[placeholder*='Add skills']").first
                 if skill_input.count() > 0:
                     skill_input.fill("Zustand")
-                    page.wait_for_timeout(600)
-                    skill_input.press("Enter")
-                    page.wait_for_timeout(600)
+                    page.wait_for_timeout(1200)
+                    sug = page.locator(".sugCont li, ul.Sbtn li, div[class*='sug'] li").filter(has_text="Zustand").first
+                    if sug.count() > 0:
+                        sug.click()
+                        page.wait_for_timeout(600)
+                    else:
+                        skill_input.press("Enter")
+                        page.wait_for_timeout(600)
                 skills_save = page.locator("button:has-text('Save'):visible").first
                 if skills_save.count() > 0:
                     skills_save.click()
@@ -278,9 +283,14 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                 skill_input = page.locator("#keySkillSugg, input[placeholder*='Add skills']").first
                 if skill_input.count() > 0:
                     skill_input.fill("Zustand")
-                    page.wait_for_timeout(600)
-                    skill_input.press("Enter")
-                    page.wait_for_timeout(600)
+                    page.wait_for_timeout(1200)
+                    sug = page.locator(".sugCont li, ul.Sbtn li, div[class*='sug'] li").filter(has_text="Zustand").first
+                    if sug.count() > 0:
+                        sug.click()
+                        page.wait_for_timeout(600)
+                    else:
+                        skill_input.press("Enter")
+                        page.wait_for_timeout(600)
                 skills_save = page.locator("button:has-text('Save'):visible").first
                 if skills_save.count() > 0:
                     skills_save.click()
