@@ -469,10 +469,13 @@ def auto_apply_linkedin(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
+    time_limit_minutes: int = 30,
     headless: bool = False,
 ) -> int:
+    import time
     from urllib.parse import quote_plus
 
+    deadline = time.time() + time_limit_minutes * 60
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
@@ -480,16 +483,16 @@ def auto_apply_linkedin(
     seen_keys: set[tuple[str, str]] = set()
     seen_urls: set[str] = set()
 
-    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "linkedin", headless=headless)
         page = ctx.new_page()
         try:
             for loc in locations:
-                if applied_count >= max_apply:
+                if applied_count >= max_apply or time.time() >= deadline:
                     break
                 for role in roles[:3]:
-                    if applied_count >= max_apply:
+                    if applied_count >= max_apply or time.time() >= deadline:
                         break
                     wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
                     search_url = (
@@ -624,26 +627,29 @@ def auto_apply_naukri(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
+    time_limit_minutes: int = 30,
     headless: bool = False,
 ) -> int:
+    import time
+
+    deadline = time.time() + time_limit_minutes * 60
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     locations = locations_override or profile.get("preferred_locations") or ["Bengaluru"]
-    loc_slug = locations[0].lower().replace(" ", "-")
     applied_count = 0
     seen_keys: set[tuple[str, str]] = set()
     seen_urls: set[str] = set()
 
-    print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "naukri", headless=headless)
         page = ctx.new_page()
         try:
             for loc in locations:
-                if applied_count >= max_apply:
+                if applied_count >= max_apply or time.time() >= deadline:
                     break
                 loc_slug = loc.strip().lower().replace(" ", "-")
                 for role in roles[:3]:
-                    if applied_count >= max_apply:
+                    if applied_count >= max_apply or time.time() >= deadline:
                         break
                     role_slug = role.lower().replace(" ", "-").replace("+", "")
                     wfh_param = "&wfhType=2" if work_mode == "remote" else "&wfhType=3" if work_mode == "hybrid" else ""
@@ -760,10 +766,13 @@ def auto_apply_linkedin(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
+    time_limit_minutes: int = 30,
     headless: bool = False,
 ) -> int:
+    import time
     from urllib.parse import quote_plus
 
+    deadline = time.time() + time_limit_minutes * 60
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
@@ -771,16 +780,16 @@ def auto_apply_linkedin(
     seen_keys: set[tuple[str, str]] = set()
     seen_urls: set[str] = set()
 
-    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "linkedin", headless=headless)
         page = ctx.new_page()
         try:
             for loc in locations:
-                if applied_count >= max_apply:
+                if applied_count >= max_apply or time.time() >= deadline:
                     break
                 for role in roles[:3]:
-                    if applied_count >= max_apply:
+                    if applied_count >= max_apply or time.time() >= deadline:
                         break
                     wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
                     search_url = (
@@ -1060,10 +1069,13 @@ def auto_apply_linkedin(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
+    time_limit_minutes: int = 30,
     headless: bool = False,
 ) -> int:
+    import time
     from urllib.parse import quote_plus
 
+    deadline = time.time() + time_limit_minutes * 60
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
@@ -1071,16 +1083,16 @@ def auto_apply_linkedin(
     seen_keys: set[tuple[str, str]] = set()
     seen_urls: set[str] = set()
 
-    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "linkedin", headless=headless)
         page = ctx.new_page()
         try:
             for loc in locations:
-                if applied_count >= max_apply:
+                if applied_count >= max_apply or time.time() >= deadline:
                     break
                 for role in roles[:3]:
-                    if applied_count >= max_apply:
+                    if applied_count >= max_apply or time.time() >= deadline:
                         break
                     wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
                     search_url = (
@@ -1210,6 +1222,7 @@ def main():
     parser.add_argument("--apply-linkedin", action="store_true", help="Auto-apply to LinkedIn Easy Apply jobs")
     parser.add_argument("--max-apply", type=int, default=25, help="Max applications")
     parser.add_argument("--job-age", type=int, default=2, help="Max job age in days")
+    parser.add_argument("--time-limit", type=int, default=30, help="Cutoff time limit in minutes")
     parser.add_argument("--locations", type=str, default="", help="Comma-separated locations")
     parser.add_argument("--work-mode", type=str, default="", help="Work mode: remote, hybrid, or empty")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode (for CI/GitHub Actions)")
@@ -1238,6 +1251,7 @@ def main():
             max_age_days=args.job_age,
             locations_override=locs,
             work_mode=args.work_mode,
+            time_limit_minutes=args.time_limit,
             headless=args.headless,
         )
         return
@@ -1249,6 +1263,7 @@ def main():
             max_age_days=args.job_age,
             locations_override=locs,
             work_mode=args.work_mode,
+            time_limit_minutes=args.time_limit,
             headless=args.headless,
         )
         return

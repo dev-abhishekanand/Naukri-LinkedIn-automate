@@ -3,7 +3,8 @@ import mimetypes
 import subprocess
 import sys
 import threading
-from datetime import datetime
+import time
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -110,6 +111,45 @@ run_state = {
     "last_exit_code": None,
 }
 
+scheduler_state = {
+    "enabled": True,
+    "last_slot": "",
+    "slots": [
+        {"time": "08:45 IST", "label": "Profile & Resume Optimize Only"},
+        {"time": "09:00 - 09:30 IST", "label": "Naukri Auto-Apply (Max 25)"},
+        {"time": "09:30 - 10:00 IST", "label": "LinkedIn Easy Apply (Max 25)"},
+    ],
+}
+
+
+def scheduler_loop():
+    ist = timezone(timedelta(hours=5, minutes=30))
+    while True:
+        try:
+            if scheduler_state["enabled"]:
+                now = datetime.now(ist)
+                hhmm = now.strftime("%H:%M")
+                slot_key = f"{now.strftime('%Y-%m-%d')} {hhmm}"
+                if slot_key != scheduler_state["last_slot"] and not run_state["is_running"]:
+                    if hhmm == "08:45":
+                        scheduler_state["last_slot"] = slot_key
+                        run_subprocess([sys.executable, "-u", "morning_optimizer.py"], "Scheduled 8:45 AM Profile Optimizer")
+                    elif hhmm == "09:00":
+                        scheduler_state["last_slot"] = slot_key
+                        run_subprocess(
+                            [sys.executable, "-u", "morning_optimizer.py", "--apply-naukri", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"],
+                            "Scheduled 9:00 AM Naukri Auto-Apply (25)",
+                        )
+                    elif hhmm == "09:30":
+                        scheduler_state["last_slot"] = slot_key
+                        run_subprocess(
+                            [sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"],
+                            "Scheduled 9:30 AM LinkedIn Easy Apply (25)",
+                        )
+        except Exception:
+            pass
+        time.sleep(20)
+
 
 def load_profile() -> dict:
     if not PROFILE_PATH.exists():
@@ -203,6 +243,7 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["linkedin_daily_tracker"] = load_daily_tracker(LI_TRACKER_PATH)
             snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
             snapshot["learned_answers"] = load_learned_answers()
+            snapshot["scheduler"] = scheduler_state
             snapshot["resume_info"] = {
                 "filename": RESUME_PATH.name,
                 "exists": RESUME_PATH.exists(),
@@ -273,6 +314,11 @@ class Handler(BaseHTTPRequestHandler):
                 cmd.extend(["--work-mode", str(payload["work_mode"])])
             started = run_subprocess(cmd, "LinkedIn Easy Apply")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/scheduler/toggle":
+            scheduler_state["enabled"] = not scheduler_state["enabled"]
+            self._send_json({"ok": True, "scheduler": scheduler_state})
             return
 
         if path == "/api/questions/answer":
@@ -355,5 +401,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = 8585
-    print(f"Morning Optimizer Dashboard running on http://localhost:{port}", flush=True)
+    threading.Thread(target=scheduler_loop, daemon=True).start()
+    print(f"Morning Optimizer Dashboard running on http://localhost:{port} (Scheduler: 08:45 / 09:00 / 09:30 IST)", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

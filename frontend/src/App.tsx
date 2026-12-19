@@ -41,6 +41,11 @@ interface StatusData {
   }>;
   pending_questions?: string[];
   learned_answers?: Record<string, string>;
+  scheduler?: {
+    enabled: boolean;
+    last_slot: string;
+    slots: Array<{ time: string; label: string }>;
+  };
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   profile: {
     headline?: string;
@@ -108,6 +113,11 @@ export default function App() {
 
   const runOptimizer = async () => {
     await fetch('/api/run', { method: 'POST' });
+    fetchStatus();
+  };
+
+  const toggleScheduler = async () => {
+    await fetch('/api/scheduler/toggle', { method: 'POST' });
     fetchStatus();
   };
 
@@ -272,22 +282,36 @@ export default function App() {
               <>
                 <button
                   onClick={() => setPage('naukri')}
-                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-medium"
+                  className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-medium"
                 >
                   Naukri →
                 </button>
                 <button
                   onClick={() => setPage('linkedin')}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-medium"
+                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-medium"
                 >
                   LinkedIn →
                 </button>
                 <button
                   disabled={isRunning}
                   onClick={runOptimizer}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
                 >
                   {isRunning ? 'Running...' : 'Run Morning Optimizer'}
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={runNaukriApply}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50"
+                >
+                  Auto-Apply Naukri (25)
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={runLinkedInApply}
+                  className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-sm font-medium disabled:opacity-50"
+                >
+                  Easy Apply LinkedIn (25)
                 </button>
               </>
             ) : page === 'naukri' ? (
@@ -357,6 +381,30 @@ export default function App() {
                 <div className="text-2xl font-bold text-sky-400 mt-1">
                   {status?.naukri_inbox?.length ?? 0}
                 </div>
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-200">3-Stage Daily Schedule (IST)</h2>
+                <button
+                  onClick={toggleScheduler}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium ${
+                    status?.scheduler?.enabled
+                      ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-slate-800 text-slate-400 border border-white/10'
+                  }`}
+                >
+                  {status?.scheduler?.enabled ? 'Auto-Schedule: ON' : 'Auto-Schedule: OFF'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {(status?.scheduler?.slots || []).map((slot) => (
+                  <div key={slot.time} className="bg-slate-950 border border-white/10 rounded-lg p-3">
+                    <div className="font-semibold text-indigo-400">{slot.time}</div>
+                    <div className="text-slate-300 mt-0.5">{slot.label}</div>
+                  </div>
+                ))}
               </div>
             </div>
 
