@@ -17,7 +17,7 @@ interface StatusData {
   logs: string[];
   last_run: string | null;
   last_exit_code: number | null;
-  sessions: { naukri: boolean; linkedin: boolean };
+  sessions: { naukri: boolean; linkedin: boolean; instahyre?: boolean; hirist?: boolean };
   manual_jobs?: JobItem[];
   applied_jobs?: JobItem[];
   applied_today?: number;
@@ -33,6 +33,26 @@ interface StatusData {
   linkedin_applied_jobs?: JobItem[];
   linkedin_applied_today?: number;
   linkedin_daily_tracker?: Array<{
+    date: string;
+    auto_applied: number;
+    manual_applied: number;
+    manual_queued: number;
+    profile_refreshed: number;
+  }>;
+  instahyre_manual_jobs?: JobItem[];
+  instahyre_applied_jobs?: JobItem[];
+  instahyre_applied_today?: number;
+  instahyre_daily_tracker?: Array<{
+    date: string;
+    auto_applied: number;
+    manual_applied: number;
+    manual_queued: number;
+    profile_refreshed: number;
+  }>;
+  hirist_manual_jobs?: JobItem[];
+  hirist_applied_jobs?: JobItem[];
+  hirist_applied_today?: number;
+  hirist_daily_tracker?: Array<{
     date: string;
     auto_applied: number;
     manual_applied: number;
@@ -57,7 +77,7 @@ interface StatusData {
 }
 
 export default function App() {
-  const [page, setPage] = useState<'analytics' | 'naukri' | 'linkedin'>('analytics');
+  const [page, setPage] = useState<'analytics' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist'>('analytics');
   const [status, setStatus] = useState<StatusData | null>(null);
 
   // Profile editor state
@@ -189,8 +209,26 @@ export default function App() {
     fetchStatus();
   };
 
-  const loginPortal = async (portal: 'naukri' | 'linkedin') => {
+  const loginPortal = async (portal: 'naukri' | 'linkedin' | 'instahyre' | 'hirist') => {
     await fetch(`/api/login/${portal}`, { method: 'POST' });
+    fetchStatus();
+  };
+
+  const runPortalApply = async (portal: 'instahyre' | 'hirist') => {
+    await fetch(`/api/apply/${portal}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ max_apply: maxApply, job_age: jobAge, locations, work_mode: workMode }),
+    });
+    fetchStatus();
+  };
+
+  const removePortalManualJob = async (portal: 'instahyre' | 'hirist', url: string) => {
+    await fetch(`/api/${portal}/manual-jobs/remove`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
     fetchStatus();
   };
 
@@ -263,16 +301,12 @@ export default function App() {
               <h1 className="text-lg font-semibold">
                 {page === 'analytics'
                   ? 'Job Search Analytics'
-                  : page === 'naukri'
-                    ? 'Naukri Command Dashboard'
-                    : 'LinkedIn Command Dashboard'}
+                  : `${page.charAt(0).toUpperCase() + page.slice(1)} Command Dashboard`}
               </h1>
               <p className="text-xs text-slate-400">
                 {page === 'analytics'
                   ? 'Daily Optimizer Overview & Portal Connections'
-                  : page === 'naukri'
-                    ? 'Naukri Auto-Apply, Profile Refresh, Inbox & Resume Manager'
-                    : 'LinkedIn Easy Apply, Manual Queue, Daily Tracker & Profile Refresh'}
+                  : `${page.charAt(0).toUpperCase() + page.slice(1)} Auto-Apply, Manual Queue & Daily Tracker`}
               </p>
             </div>
           </div>
@@ -291,6 +325,18 @@ export default function App() {
                   className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-medium"
                 >
                   LinkedIn →
+                </button>
+                <button
+                  onClick={() => setPage('instahyre')}
+                  className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-sm font-medium"
+                >
+                  Instahyre →
+                </button>
+                <button
+                  onClick={() => setPage('hirist')}
+                  className="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-sm font-medium"
+                >
+                  Hirist →
                 </button>
                 <button
                   disabled={isRunning}
@@ -331,7 +377,7 @@ export default function App() {
                   {isRunning ? 'Running...' : `Auto-Apply Naukri (≤${jobAge}d)`}
                 </button>
               </>
-            ) : (
+            ) : page === 'linkedin' ? (
               <>
                 <button
                   disabled={isRunning}
@@ -348,6 +394,14 @@ export default function App() {
                   {isRunning ? 'Running...' : `Easy Apply LinkedIn (≤${jobAge}d)`}
                 </button>
               </>
+            ) : (
+              <button
+                disabled={isRunning}
+                onClick={() => runPortalApply(page as 'instahyre' | 'hirist')}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50 capitalize"
+              >
+                {isRunning ? 'Running...' : `Auto-Apply ${page} (25)`}
+              </button>
             )}
           </div>
         </div>
@@ -408,8 +462,8 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {(['naukri', 'linkedin'] as const).map((portal) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {(['naukri', 'linkedin', 'instahyre', 'hirist'] as const).map((portal) => (
                 <div
                   key={portal}
                   className="bg-slate-900/80 border border-white/10 rounded-xl p-4 flex items-center justify-between"
@@ -1052,6 +1106,135 @@ export default function App() {
             </div>
           </>
         )}
+
+        {/* DEDICATED INSTAHYRE / HIRIST PAGE */}
+        {(page === 'instahyre' || page === 'hirist') && (() => {
+          const pName = page;
+          const appliedToday = pName === 'instahyre' ? status?.instahyre_applied_today : status?.hirist_applied_today;
+          const appliedList = (pName === 'instahyre' ? status?.instahyre_applied_jobs : status?.hirist_applied_jobs) || [];
+          const manualList = (pName === 'instahyre' ? status?.instahyre_manual_jobs : status?.hirist_manual_jobs) || [];
+          const trackerRows = (pName === 'instahyre' ? status?.instahyre_daily_tracker : status?.hirist_daily_tracker) || [];
+          return (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-1">
+                  <div className="text-xs text-slate-400 capitalize">Daily Quota ({pName})</div>
+                  <div className="text-2xl font-bold text-emerald-400">
+                    {appliedToday ?? 0} / {maxApply} Applied Today
+                  </div>
+                  <div className="text-xs text-slate-400">Total logged: {appliedList.length}</div>
+                </div>
+                <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-2">
+                  <div className="text-xs text-slate-400 capitalize">{pName} Status</div>
+                  <div className="text-sm font-semibold">
+                    {status?.sessions?.[pName] ? 'Connected & Ready' : 'Not Connected'}
+                  </div>
+                  <div className="text-xs text-slate-400">Last run: {status?.last_run || 'Never'}</div>
+                </div>
+                <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-1">
+                  <div className="text-xs text-slate-400">Manual Apply Queue</div>
+                  <div className="text-2xl font-bold text-amber-400">{manualList.length}</div>
+                  <div className="text-xs text-slate-400">Low-match / Manual apply</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
+                    <span className="text-xs text-slate-400">{runMeta}</span>
+                  </div>
+                  <pre
+                    ref={logsEndRef}
+                    className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-64 overflow-y-auto whitespace-pre-wrap"
+                  >
+                    {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
+                  </pre>
+                </div>
+
+                <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                  <h2 className="text-sm font-semibold text-slate-200">Manual Apply ({manualList.length})</h2>
+                  <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-64 overflow-y-auto space-y-2">
+                    {manualList.length ? (
+                      manualList.map((job) => (
+                        <div key={job.url} className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-white/5">
+                          <div className="min-w-0">
+                            <a href={job.url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-indigo-400 hover:underline block truncate">
+                              {job.company} — {job.title} ↗
+                            </a>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {job.score ? `${job.score}/5 ★ • ` : ''}{job.posted} • {job.reason}
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => removePortalManualJob(pName, job.url)}
+                            className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 shrink-0"
+                          >
+                            Done
+                          </button>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-xs text-slate-500 p-2">No manual-apply jobs queued yet.</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-200 capitalize">Daily Application Tracker ({pName})</h2>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 border-b border-white/10 uppercase">
+                      <tr>
+                        <th className="py-2 pr-4">Date</th>
+                        <th className="py-2 pr-4">Auto-Applied</th>
+                        <th className="py-2 pr-4">Manual Applied</th>
+                        <th className="py-2 pr-4">Manual Queued</th>
+                        <th className="py-2">Total Applied</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {trackerRows.length ? (
+                        trackerRows.map((row) => (
+                          <tr key={row.date}>
+                            <td className="py-2 pr-4 font-medium text-slate-200">{row.date}</td>
+                            <td className="py-2 pr-4 text-emerald-400 font-semibold">{row.auto_applied}</td>
+                            <td className="py-2 pr-4 text-sky-400 font-semibold">{row.manual_applied}</td>
+                            <td className="py-2 pr-4 text-amber-400">{row.manual_queued}</td>
+                            <td className="py-2 font-bold text-indigo-400">{row.auto_applied + row.manual_applied}</td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr><td colSpan={5} className="py-4 text-center text-slate-500">No daily activity tracked yet.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-200">Applied Jobs Log ({appliedList.length})</h2>
+                <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-56 overflow-y-auto space-y-2">
+                  {appliedList.length ? (
+                    appliedList.map((job, i) => (
+                      <div key={i} className="p-2 rounded-lg bg-slate-900/80 border border-white/5">
+                        <a href={job.url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-emerald-400 hover:underline block truncate">
+                          {job.company} — {job.title} ↗
+                        </a>
+                        <div className="text-[11px] text-slate-400">
+                          {job.score ? `${job.score}/5 ★ • ` : ''}{job.applied_at}
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500 p-2">No auto-applied jobs logged yet.</div>
+                  )}
+                </div>
+              </div>
+            </>
+          );
+        })()}
       </main>
     </div>
   );

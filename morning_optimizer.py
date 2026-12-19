@@ -23,6 +23,15 @@ DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
 LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
 LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+
+INSTAHYRE_MANUAL_PATH = ROOT_DIR / "instahyre_manual_jobs.json"
+INSTAHYRE_APPLIED_PATH = ROOT_DIR / "instahyre_applied_jobs.json"
+INSTAHYRE_TRACKER_PATH = ROOT_DIR / "instahyre_daily_tracker.json"
+
+HIRIST_MANUAL_PATH = ROOT_DIR / "hirist_manual_jobs.json"
+HIRIST_APPLIED_PATH = ROOT_DIR / "hirist_applied_jobs.json"
+HIRIST_TRACKER_PATH = ROOT_DIR / "hirist_daily_tracker.json"
+
 LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
 PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
 
@@ -305,6 +314,8 @@ def login_portal(portal: str):
     urls = {
         "naukri": "https://www.naukri.com/nlogin/login",
         "linkedin": "https://www.linkedin.com/login",
+        "instahyre": "https://www.instahyre.com/login/",
+        "hirist": "https://www.hirist.tech/login",
     }
     with sync_playwright() as p:
         ctx = launch_context(p, portal, headless=False)
@@ -1221,14 +1232,185 @@ def auto_apply_linkedin(
             ctx.close()
 
 
+def auto_apply_instahyre(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    time_limit_minutes: int = 30,
+    headless: bool = False,
+) -> int:
+    import time
+
+    deadline = time.time() + time_limit_minutes * 60
+    applied_count = 0
+    seen_keys: set[tuple[str, str]] = set()
+
+    print(f"[instahyre-apply] Starting auto-apply (limit {max_apply}, cutoff {time_limit_minutes}m)...")
+    with sync_playwright() as p:
+        ctx = launch_context(p, "instahyre", headless=headless)
+        page = ctx.new_page()
+        try:
+            page.goto("https://www.instahyre.com/candidate/opportunities/", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(3500)
+
+            if "login" in page.url.lower():
+                print("[instahyre-apply] ERROR: Not logged in. Click Connect / Re-login on Instahyre first.")
+                return 0
+
+            for _ in range(4):
+                page.evaluate("window.scrollBy(0, 800)")
+                page.wait_for_timeout(500)
+
+            cards = page.locator(".employer-block, .opportunity-card, div[ng-repeat*='opportunity']").all()
+            print(f"[instahyre-apply] Found {len(cards)} opportunities on Instahyre.")
+
+            for card in cards:
+                if applied_count >= max_apply or time.time() >= deadline:
+                    break
+                try:
+                    txt = card.inner_text().strip()
+                    lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+                    title = lines[0] if lines else "Instahyre Role"
+                    company = lines[1] if len(lines) > 1 else "Company"
+                    link_el = card.locator("a").first
+                    href = link_el.get_attribute("href") if link_el.count() > 0 else page.url
+                    if href and href.startswith("/"):
+                        href = "https://www.instahyre.com" + href
+                    href = href or page.url
+
+                    key = _job_key(title, company)
+                    if key in seen_keys:
+                        continue
+                    seen_keys.add(key)
+
+                    score = _score_job(title, txt, profile)
+                    if score < 3:
+                        _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
+                        continue
+
+                    apply_btn = card.locator("button:has-text('Apply'), a:has-text('Apply')").first
+                    if apply_btn.count() > 0:
+                        apply_btn.click()
+                        page.wait_for_timeout(1200)
+                        applied_count += 1
+                        _add_applied_job(title, company, href, f"<={max_age_days}d", score, INSTAHYRE_APPLIED_PATH, INSTAHYRE_TRACKER_PATH)
+                        print(f"[instahyre-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title} ({company})")
+                    else:
+                        _add_manual_job(title, company, href, f"<={max_age_days}d", "Manual apply required", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
+                except Exception:
+                    continue
+
+            print(f"[instahyre-apply] Done. Total applied: {applied_count}")
+            return applied_count
+        except Exception as exc:
+            print(f"[instahyre-apply] ERROR: {exc}")
+            return applied_count
+        finally:
+            ctx.close()
+
+
+def auto_apply_hirist(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    time_limit_minutes: int = 30,
+    headless: bool = False,
+) -> int:
+    import time
+
+    deadline = time.time() + time_limit_minutes * 60
+    roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
+    applied_count = 0
+    seen_keys: set[tuple[str, str]] = set()
+    seen_urls: set[str] = set()
+
+    print(f"[hirist-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
+    with sync_playwright() as p:
+        ctx = launch_context(p, "hirist", headless=headless)
+        page = ctx.new_page()
+        try:
+            for role in roles[:3]:
+                if applied_count >= max_apply or time.time() >= deadline:
+                    break
+                slug = role.lower().replace(" ", "-").replace("+", "")
+                search_url = f"https://www.hirist.tech/search/{slug}"
+                print(f"[hirist-apply] Searching: {search_url}")
+                page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(3000)
+
+                cards = page.locator("div.job-card, div[class*='jobCard'], article").all()
+                print(f"[hirist-apply] Found {len(cards)} jobs for '{role}' on Hirist.")
+
+                for card in cards:
+                    if applied_count >= max_apply or time.time() >= deadline:
+                        break
+                    try:
+                        txt = card.inner_text().strip()
+                        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+                        link_el = card.locator("a").first
+                        title = link_el.inner_text().strip() if link_el.count() > 0 else (lines[0] if lines else "Hirist Job")
+                        href = link_el.get_attribute("href") if link_el.count() > 0 else ""
+                        if href and href.startswith("/"):
+                            href = "https://www.hirist.tech" + href
+                        if not href:
+                            continue
+                        company = lines[1] if len(lines) > 1 else "Company"
+
+                        clean_href = _norm_url(href)
+                        key = _job_key(title, company)
+                        if clean_href in seen_urls or key in seen_keys:
+                            continue
+                        seen_urls.add(clean_href)
+                        seen_keys.add(key)
+
+                        score = _score_job(title, txt, profile)
+                        if score < 3:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH)
+                            continue
+
+                        job_page = ctx.new_page()
+                        try:
+                            job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
+                            job_page.wait_for_timeout(1500)
+                            apply_btn = job_page.locator("button:has-text('Apply'):visible").first
+                            if apply_btn.count() > 0:
+                                apply_btn.click()
+                                job_page.wait_for_timeout(1500)
+                                applied_count += 1
+                                _add_applied_job(title, company, href, f"<={max_age_days}d", score, HIRIST_APPLIED_PATH, HIRIST_TRACKER_PATH)
+                                print(f"[hirist-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title}")
+                            else:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "Manual apply required", score, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH)
+                        except Exception:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH)
+                        finally:
+                            job_page.close()
+                    except Exception:
+                        continue
+
+            print(f"[hirist-apply] Done. Total applied: {applied_count}")
+            return applied_count
+        except Exception as exc:
+            print(f"[hirist-apply] ERROR: {exc}")
+            return applied_count
+        finally:
+            ctx.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Daily Naukri & LinkedIn Profile/Resume Optimizer")
-    parser.add_argument("--login", choices=["naukri", "linkedin"], help="Open visible browser to save login session")
+    parser.add_argument("--login", choices=["naukri", "linkedin", "instahyre", "hirist"], help="Open visible browser to save login session")
     parser.add_argument("--naukri-only", action="store_true", help="Refresh Naukri profile & dated resume only")
     parser.add_argument("--linkedin-only", action="store_true", help="Refresh LinkedIn profile only")
     parser.add_argument("--naukri-inbox", action="store_true", help="Fetch Naukri recruiter inbox messages")
     parser.add_argument("--apply-naukri", action="store_true", help="Auto-apply to Naukri jobs")
     parser.add_argument("--apply-linkedin", action="store_true", help="Auto-apply to LinkedIn Easy Apply jobs")
+    parser.add_argument("--apply-instahyre", action="store_true", help="Auto-apply to Instahyre jobs")
+    parser.add_argument("--apply-hirist", action="store_true", help="Auto-apply to Hirist jobs")
     parser.add_argument("--max-apply", type=int, default=25, help="Max applications")
     parser.add_argument("--job-age", type=int, default=2, help="Max job age in days")
     parser.add_argument("--time-limit", type=int, default=30, help="Cutoff time limit in minutes")
@@ -1252,6 +1434,30 @@ def main():
             sys.exit(1)
         return
 
+    if args.apply_instahyre:
+        locs = [s.strip() for s in args.locations.split(",") if s.strip()] if args.locations else None
+        auto_apply_instahyre(
+            profile,
+            max_apply=args.max_apply,
+            max_age_days=args.job_age,
+            locations_override=locs,
+            work_mode=args.work_mode,
+            time_limit_minutes=args.time_limit,
+            headless=args.headless,
+        )
+        return
+    if args.apply_hirist:
+        locs = [s.strip() for s in args.locations.split(",") if s.strip()] if args.locations else None
+        auto_apply_hirist(
+            profile,
+            max_apply=args.max_apply,
+            max_age_days=args.job_age,
+            locations_override=locs,
+            work_mode=args.work_mode,
+            time_limit_minutes=args.time_limit,
+            headless=args.headless,
+        )
+        return
     if args.apply_linkedin:
         locs = [s.strip() for s in args.locations.split(",") if s.strip()] if args.locations else None
         auto_apply_linkedin(

@@ -24,6 +24,15 @@ DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
 LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
 LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+
+INSTAHYRE_MANUAL_PATH = ROOT_DIR / "instahyre_manual_jobs.json"
+INSTAHYRE_APPLIED_PATH = ROOT_DIR / "instahyre_applied_jobs.json"
+INSTAHYRE_TRACKER_PATH = ROOT_DIR / "instahyre_daily_tracker.json"
+
+HIRIST_MANUAL_PATH = ROOT_DIR / "hirist_manual_jobs.json"
+HIRIST_APPLIED_PATH = ROOT_DIR / "hirist_applied_jobs.json"
+HIRIST_TRACKER_PATH = ROOT_DIR / "hirist_daily_tracker.json"
+
 LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
 PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
 
@@ -227,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["sessions"] = {
                 "naukri": (SESSIONS_DIR / "naukri").exists(),
                 "linkedin": (SESSIONS_DIR / "linkedin").exists(),
+                "instahyre": (SESSIONS_DIR / "instahyre").exists(),
+                "hirist": (SESSIONS_DIR / "hirist").exists(),
             }
             snapshot["profile"] = load_profile()
             snapshot["manual_jobs"] = load_manual_jobs()
@@ -241,6 +252,16 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["linkedin_applied_jobs"] = li_applied
             snapshot["linkedin_applied_today"] = sum(1 for j in li_applied if j.get("date") == today_str)
             snapshot["linkedin_daily_tracker"] = load_daily_tracker(LI_TRACKER_PATH)
+            ih_applied = load_json_list(INSTAHYRE_APPLIED_PATH)
+            snapshot["instahyre_manual_jobs"] = load_json_list(INSTAHYRE_MANUAL_PATH)
+            snapshot["instahyre_applied_jobs"] = ih_applied
+            snapshot["instahyre_applied_today"] = sum(1 for j in ih_applied if j.get("date") == today_str)
+            snapshot["instahyre_daily_tracker"] = load_daily_tracker(INSTAHYRE_TRACKER_PATH)
+            hi_applied = load_json_list(HIRIST_APPLIED_PATH)
+            snapshot["hirist_manual_jobs"] = load_json_list(HIRIST_MANUAL_PATH)
+            snapshot["hirist_applied_jobs"] = hi_applied
+            snapshot["hirist_applied_today"] = sum(1 for j in hi_applied if j.get("date") == today_str)
+            snapshot["hirist_daily_tracker"] = load_daily_tracker(HIRIST_TRACKER_PATH)
             snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
             snapshot["learned_answers"] = load_learned_answers()
             snapshot["scheduler"] = scheduler_state
@@ -292,6 +313,36 @@ class Handler(BaseHTTPRequestHandler):
                 cmd.extend(["--work-mode", str(payload["work_mode"])])
             started = run_subprocess(cmd, "Naukri Auto-Apply")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path in ("/api/apply/instahyre", "/api/apply/hirist"):
+            portal = path.rsplit("/", 1)[-1]
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            cmd = [
+                sys.executable, "-u", "morning_optimizer.py", f"--apply-{portal}",
+                "--max-apply", str(payload.get("max_apply", 25)),
+                "--job-age", str(payload.get("job_age", 2)),
+            ]
+            if payload.get("locations"):
+                cmd.extend(["--locations", str(payload["locations"])])
+            if payload.get("work_mode"):
+                cmd.extend(["--work-mode", str(payload["work_mode"])])
+            started = run_subprocess(cmd, f"{portal.capitalize()} Auto-Apply")
+            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path in ("/api/instahyre/manual-jobs/remove", "/api/hirist/manual-jobs/remove"):
+            portal = path.split("/")[2]
+            m_path = INSTAHYRE_MANUAL_PATH if portal == "instahyre" else HIRIST_MANUAL_PATH
+            t_path = INSTAHYRE_TRACKER_PATH if portal == "instahyre" else HIRIST_TRACKER_PATH
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            items = remove_manual_job(payload.get("url", ""), m_path)
+            bump_manual_applied(t_path)
+            self._send_json({"ok": True, f"{portal}_manual_jobs": items})
             return
 
         if path == "/api/linkedin/refresh":
@@ -366,7 +417,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
-        if path in ("/api/login/naukri", "/api/login/linkedin"):
+        if path in ("/api/login/naukri", "/api/login/linkedin", "/api/login/instahyre", "/api/login/hirist"):
             portal = path.rsplit("/", 1)[-1]
             started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--login", portal], f"Login: {portal}")
             self._send_json({"ok": started, "message": f"Opening {portal} login" if started else "Already running"}, 200 if started else 409)
