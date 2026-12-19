@@ -74,8 +74,8 @@ def _score_job(title: str, snippet: str, profile: dict) -> int:
 
     role_hit = any(r in title.lower() or any(w in title.lower() for w in r.split() if len(w) > 3) for r in roles)
     matched_skills = sum(1 for s in skills if s in text)
-    skill_score = min(3, round((matched_skills / max(1, min(len(skills), 6))) * 3))
-    score = (2 if role_hit else 1) + skill_score
+    skill_score = min(2, round((matched_skills / max(1, min(len(skills), 5))) * 2))
+    score = (3 if role_hit else 1) + skill_score
     return max(1, min(5, score))
 
 
@@ -447,7 +447,7 @@ def auto_apply_linkedin(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
-                        desc_el = page.locator(".jobs-description, [class*='description']").first
+                        desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
@@ -491,9 +491,19 @@ def auto_apply_linkedin(
                         except Exception:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                         finally:
-                            if page.locator("dialog[open]").count() > 0:
-                                page.keyboard.press("Escape")
-                                page.wait_for_timeout(500)
+                            for _ in range(3):
+                                if page.locator("dialog[open], [role='dialog']").count() == 0:
+                                    break
+                                dismiss_btn = page.locator(
+                                    "dialog button:has-text('Done'), dialog button:has-text('Discard'), "
+                                    "dialog button[aria-label='Dismiss'], button[aria-label='Dismiss']"
+                                ).first
+                                if dismiss_btn.count() > 0:
+                                    dismiss_btn.click()
+                                    page.wait_for_timeout(500)
+                                else:
+                                    page.keyboard.press("Escape")
+                                    page.wait_for_timeout(500)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
@@ -727,7 +737,7 @@ def auto_apply_linkedin(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
-                        desc_el = page.locator(".jobs-description, [class*='description']").first
+                        desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
@@ -771,9 +781,19 @@ def auto_apply_linkedin(
                         except Exception:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                         finally:
-                            if page.locator("dialog[open]").count() > 0:
-                                page.keyboard.press("Escape")
-                                page.wait_for_timeout(500)
+                            for _ in range(3):
+                                if page.locator("dialog[open], [role='dialog']").count() == 0:
+                                    break
+                                dismiss_btn = page.locator(
+                                    "dialog button:has-text('Done'), dialog button:has-text('Discard'), "
+                                    "dialog button[aria-label='Dismiss'], button[aria-label='Dismiss']"
+                                ).first
+                                if dismiss_btn.count() > 0:
+                                    dismiss_btn.click()
+                                    page.wait_for_timeout(500)
+                                else:
+                                    page.keyboard.press("Escape")
+                                    page.wait_for_timeout(500)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
@@ -1016,7 +1036,7 @@ def auto_apply_linkedin(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
-                        desc_el = page.locator(".jobs-description, [class*='description']").first
+                        desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
@@ -1060,9 +1080,19 @@ def auto_apply_linkedin(
                         except Exception:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                         finally:
-                            if page.locator("dialog[open]").count() > 0:
-                                page.keyboard.press("Escape")
-                                page.wait_for_timeout(500)
+                            for _ in range(3):
+                                if page.locator("dialog[open], [role='dialog']").count() == 0:
+                                    break
+                                dismiss_btn = page.locator(
+                                    "dialog button:has-text('Done'), dialog button:has-text('Discard'), "
+                                    "dialog button[aria-label='Dismiss'], button[aria-label='Dismiss']"
+                                ).first
+                                if dismiss_btn.count() > 0:
+                                    dismiss_btn.click()
+                                    page.wait_for_timeout(500)
+                                else:
+                                    page.keyboard.press("Escape")
+                                    page.wait_for_timeout(500)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
