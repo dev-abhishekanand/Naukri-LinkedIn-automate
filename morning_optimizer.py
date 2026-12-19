@@ -129,7 +129,7 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                 print("[naukri] WARNING: Headline edit button not found.")
 
             # 3. Optimize & Save Profile Summary
-            sum_edit = page.locator(".profileSummary .edit, #lazyProfileSummary .edit").first
+            sum_edit = page.locator("div:has-text('Profile summary') .edit, #lazyProfileSummary .edit").first
             if sum_edit.count() > 0:
                 sum_edit.click()
                 page.wait_for_timeout(1200)
@@ -181,18 +181,17 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                     page.wait_for_timeout(2000)
                     print("[linkedin] Headline saved & profile refreshed.")
 
-            # 2. Optimize & Save About section
-            about_edit = page.locator("section:has(#about) button[aria-label*='Edit'], a[href*='edit/about']").first
-            if about_edit.count() > 0:
-                about_edit.click()
-                page.wait_for_timeout(1500)
-                about_box = page.locator("textarea[id*='summary'], textarea").first
-                if about_box.count() > 0:
-                    about_box.fill(build_optimized_summary(profile))
+            # 2. Optimize & Save About section via resolved profile URL
+            about_url = page.url.split("?")[0].rstrip("/") + "/edit/about/"
+            page.goto(about_url, wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_timeout(2000)
+            about_box = page.locator("textarea").first
+            if about_box.count() > 0:
+                about_box.fill(build_optimized_summary(profile))
                 about_save = page.locator("button:has-text('Save'):visible").first
                 if about_save.count() > 0:
                     about_save.click()
-                    page.wait_for_timeout(1500)
+                    page.wait_for_timeout(2000)
                     print("[linkedin] About section optimized & saved.")
 
             return True
