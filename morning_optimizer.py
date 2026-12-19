@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from datetime import datetime
@@ -406,41 +407,39 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("a[href*='/jobs/view/'], [data-job-id], .job-card-container", timeout=12000)
+                        page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
                     except Exception:
                         print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
 
-                    # Scroll the left-pane job list so LinkedIn renders all ~25 cards on page 1
-                    for _ in range(5):
+                    for _ in range(4):
                         page.evaluate("""() => {
-                            const pane = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div, main');
-                            if (pane) pane.scrollTop += 700;
-                            window.scrollBy(0, 500);
+                            document.querySelectorAll('div, ul').forEach(el => {
+                                if (el.scrollHeight > el.clientHeight + 100 && el.clientHeight > 200) {
+                                    el.scrollTop += 600;
+                                }
+                            });
                         }""")
-                        page.wait_for_timeout(500)
+                        page.wait_for_timeout(400)
 
-                    cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
-                    if len(cards) <= 1:
-                        cards = page.locator("a[href*='/jobs/view/']").all()
+                    cards = page.locator("[componentkey*='job'][role='button']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
                         if applied_count >= max_apply:
                             break
-                        is_anchor = card.evaluate("el => el.tagName === 'A'")
-                        link_el = card if is_anchor else card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
-                        if link_el.count() == 0:
-                            continue
-                        title = link_el.inner_text().strip().split("\n")[0]
-                        href = link_el.get_attribute("href") or ""
-                        if href.startswith("/"):
-                            href = "https://www.linkedin.com" + href
-                        comp_el = card.locator("..").locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first if is_anchor else card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
-                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                        lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                        title = lines[0] if lines else "LinkedIn Job"
+                        company = lines[1] if len(lines) > 1 else "Company"
 
-                        if not title or not href:
-                            continue
+                        card.scroll_into_view_if_needed()
+                        card.click()
+                        page.wait_for_timeout(1500)
+
+                        m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
+                        job_id = m.group(1) if m else ""
+                        href = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page.url
+
                         clean_href = _norm_url(href)
                         key = _job_key(title, company)
                         if clean_href in seen_urls or key in seen_keys:
@@ -448,38 +447,37 @@ def auto_apply_linkedin(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
-                        score = _score_job(title, card.inner_text(), profile)
+                        desc_el = page.locator(".jobs-description, [class*='description']").first
+                        desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                        score = _score_job(title, desc_text, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                             print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
                             continue
 
-                        job_page = ctx.new_page()
-                        try:
-                            job_page.goto(href, wait_until="domcontentloaded", timeout=25000)
-                            job_page.wait_for_timeout(1800)
-                            easy_btn = job_page.locator("button.jobs-apply-button").first
-                            if easy_btn.count() == 0:
-                                _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
-                                continue
+                        easy_btn = page.locator("button[aria-label*='Easy Apply'], button:has-text('Easy Apply'), button.jobs-apply-button").first
+                        if easy_btn.count() == 0:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                            print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                            continue
 
+                        try:
                             easy_btn.click()
-                            job_page.wait_for_timeout(1200)
+                            page.wait_for_timeout(1200)
                             submitted = False
                             for _ in range(6):
-                                submit_btn = job_page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
                                 if submit_btn.count() > 0:
                                     submit_btn.click()
-                                    job_page.wait_for_timeout(1500)
+                                    page.wait_for_timeout(1500)
                                     submitted = True
                                     break
-                                next_btn = job_page.locator(
+                                next_btn = page.locator(
                                     "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
                                 ).first
                                 if next_btn.count() > 0:
                                     next_btn.click()
-                                    job_page.wait_for_timeout(1000)
+                                    page.wait_for_timeout(1000)
                                 else:
                                     break
 
@@ -493,7 +491,9 @@ def auto_apply_linkedin(
                         except Exception:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                         finally:
-                            job_page.close()
+                            if page.locator("dialog[open]").count() > 0:
+                                page.keyboard.press("Escape")
+                                page.wait_for_timeout(500)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
@@ -687,41 +687,39 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("a[href*='/jobs/view/'], [data-job-id], .job-card-container", timeout=12000)
+                        page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
                     except Exception:
                         print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
 
-                    # Scroll the left-pane job list so LinkedIn renders all ~25 cards on page 1
-                    for _ in range(5):
+                    for _ in range(4):
                         page.evaluate("""() => {
-                            const pane = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div, main');
-                            if (pane) pane.scrollTop += 700;
-                            window.scrollBy(0, 500);
+                            document.querySelectorAll('div, ul').forEach(el => {
+                                if (el.scrollHeight > el.clientHeight + 100 && el.clientHeight > 200) {
+                                    el.scrollTop += 600;
+                                }
+                            });
                         }""")
-                        page.wait_for_timeout(500)
+                        page.wait_for_timeout(400)
 
-                    cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
-                    if len(cards) <= 1:
-                        cards = page.locator("a[href*='/jobs/view/']").all()
+                    cards = page.locator("[componentkey*='job'][role='button']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
                         if applied_count >= max_apply:
                             break
-                        is_anchor = card.evaluate("el => el.tagName === 'A'")
-                        link_el = card if is_anchor else card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
-                        if link_el.count() == 0:
-                            continue
-                        title = link_el.inner_text().strip().split("\n")[0]
-                        href = link_el.get_attribute("href") or ""
-                        if href.startswith("/"):
-                            href = "https://www.linkedin.com" + href
-                        comp_el = card.locator("..").locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first if is_anchor else card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
-                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                        lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                        title = lines[0] if lines else "LinkedIn Job"
+                        company = lines[1] if len(lines) > 1 else "Company"
 
-                        if not title or not href:
-                            continue
+                        card.scroll_into_view_if_needed()
+                        card.click()
+                        page.wait_for_timeout(1500)
+
+                        m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
+                        job_id = m.group(1) if m else ""
+                        href = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page.url
+
                         clean_href = _norm_url(href)
                         key = _job_key(title, company)
                         if clean_href in seen_urls or key in seen_keys:
@@ -729,38 +727,37 @@ def auto_apply_linkedin(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
-                        score = _score_job(title, card.inner_text(), profile)
+                        desc_el = page.locator(".jobs-description, [class*='description']").first
+                        desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                        score = _score_job(title, desc_text, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                             print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
                             continue
 
-                        job_page = ctx.new_page()
-                        try:
-                            job_page.goto(href, wait_until="domcontentloaded", timeout=25000)
-                            job_page.wait_for_timeout(1800)
-                            easy_btn = job_page.locator("button.jobs-apply-button").first
-                            if easy_btn.count() == 0:
-                                _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
-                                continue
+                        easy_btn = page.locator("button[aria-label*='Easy Apply'], button:has-text('Easy Apply'), button.jobs-apply-button").first
+                        if easy_btn.count() == 0:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                            print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                            continue
 
+                        try:
                             easy_btn.click()
-                            job_page.wait_for_timeout(1200)
+                            page.wait_for_timeout(1200)
                             submitted = False
                             for _ in range(6):
-                                submit_btn = job_page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
                                 if submit_btn.count() > 0:
                                     submit_btn.click()
-                                    job_page.wait_for_timeout(1500)
+                                    page.wait_for_timeout(1500)
                                     submitted = True
                                     break
-                                next_btn = job_page.locator(
+                                next_btn = page.locator(
                                     "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
                                 ).first
                                 if next_btn.count() > 0:
                                     next_btn.click()
-                                    job_page.wait_for_timeout(1000)
+                                    page.wait_for_timeout(1000)
                                 else:
                                     break
 
@@ -774,7 +771,9 @@ def auto_apply_linkedin(
                         except Exception:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                         finally:
-                            job_page.close()
+                            if page.locator("dialog[open]").count() > 0:
+                                page.keyboard.press("Escape")
+                                page.wait_for_timeout(500)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
@@ -977,41 +976,39 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("a[href*='/jobs/view/'], [data-job-id], .job-card-container", timeout=12000)
+                        page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
                     except Exception:
                         print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
 
-                    # Scroll the left-pane job list so LinkedIn renders all ~25 cards on page 1
-                    for _ in range(5):
+                    for _ in range(4):
                         page.evaluate("""() => {
-                            const pane = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div, main');
-                            if (pane) pane.scrollTop += 700;
-                            window.scrollBy(0, 500);
+                            document.querySelectorAll('div, ul').forEach(el => {
+                                if (el.scrollHeight > el.clientHeight + 100 && el.clientHeight > 200) {
+                                    el.scrollTop += 600;
+                                }
+                            });
                         }""")
-                        page.wait_for_timeout(500)
+                        page.wait_for_timeout(400)
 
-                    cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
-                    if len(cards) <= 1:
-                        cards = page.locator("a[href*='/jobs/view/']").all()
+                    cards = page.locator("[componentkey*='job'][role='button']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
                         if applied_count >= max_apply:
                             break
-                        is_anchor = card.evaluate("el => el.tagName === 'A'")
-                        link_el = card if is_anchor else card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
-                        if link_el.count() == 0:
-                            continue
-                        title = link_el.inner_text().strip().split("\n")[0]
-                        href = link_el.get_attribute("href") or ""
-                        if href.startswith("/"):
-                            href = "https://www.linkedin.com" + href
-                        comp_el = card.locator("..").locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first if is_anchor else card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
-                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                        lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                        title = lines[0] if lines else "LinkedIn Job"
+                        company = lines[1] if len(lines) > 1 else "Company"
 
-                        if not title or not href:
-                            continue
+                        card.scroll_into_view_if_needed()
+                        card.click()
+                        page.wait_for_timeout(1500)
+
+                        m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
+                        job_id = m.group(1) if m else ""
+                        href = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page.url
+
                         clean_href = _norm_url(href)
                         key = _job_key(title, company)
                         if clean_href in seen_urls or key in seen_keys:
@@ -1019,38 +1016,37 @@ def auto_apply_linkedin(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
-                        score = _score_job(title, card.inner_text(), profile)
+                        desc_el = page.locator(".jobs-description, [class*='description']").first
+                        desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                        score = _score_job(title, desc_text, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                             print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
                             continue
 
-                        job_page = ctx.new_page()
-                        try:
-                            job_page.goto(href, wait_until="domcontentloaded", timeout=25000)
-                            job_page.wait_for_timeout(1800)
-                            easy_btn = job_page.locator("button.jobs-apply-button").first
-                            if easy_btn.count() == 0:
-                                _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
-                                continue
+                        easy_btn = page.locator("button[aria-label*='Easy Apply'], button:has-text('Easy Apply'), button.jobs-apply-button").first
+                        if easy_btn.count() == 0:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                            print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                            continue
 
+                        try:
                             easy_btn.click()
-                            job_page.wait_for_timeout(1200)
+                            page.wait_for_timeout(1200)
                             submitted = False
                             for _ in range(6):
-                                submit_btn = job_page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
                                 if submit_btn.count() > 0:
                                     submit_btn.click()
-                                    job_page.wait_for_timeout(1500)
+                                    page.wait_for_timeout(1500)
                                     submitted = True
                                     break
-                                next_btn = job_page.locator(
+                                next_btn = page.locator(
                                     "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
                                 ).first
                                 if next_btn.count() > 0:
                                     next_btn.click()
-                                    job_page.wait_for_timeout(1000)
+                                    page.wait_for_timeout(1000)
                                 else:
                                     break
 
@@ -1064,7 +1060,9 @@ def auto_apply_linkedin(
                         except Exception:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
                         finally:
-                            job_page.close()
+                            if page.locator("dialog[open]").count() > 0:
+                                page.keyboard.press("Escape")
+                                page.wait_for_timeout(500)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
