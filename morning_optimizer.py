@@ -31,7 +31,7 @@ def build_optimized_headline(profile: dict, max_len: int = 220) -> str:
     ]
     exp = profile.get("experience_years")
     exp_part = f"{exp}+ Yrs | " if exp else ""
-    text = f"{exp_part}{' | '.join(roles[:2])} | {' • '.join(skills[:7])}"
+    text = f"{exp_part}{' | '.join(roles[:2])} | {' • '.join(skills[:7])} | UI Performance"
     return text[:max_len]
 
 
@@ -129,8 +129,10 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                 print("[naukri] WARNING: Headline edit button not found.")
 
             # 3. Optimize & Save Profile Summary
-            sum_edit = page.locator("div:has-text('Profile summary') .edit, #lazyProfileSummary .edit").first
+            sum_edit = page.locator("#lazyProfileSummary .edit, div:has-text('Profile summary') .edit").first
             if sum_edit.count() > 0:
+                sum_edit.scroll_into_view_if_needed()
+                page.wait_for_timeout(500)
                 sum_edit.click()
                 page.wait_for_timeout(1200)
                 sum_box = page.locator("#profileSummaryTxt, textarea").first
