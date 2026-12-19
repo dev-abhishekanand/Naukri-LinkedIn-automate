@@ -153,6 +153,30 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                     page.wait_for_timeout(1500)
                     print("[naukri] Key Skills refreshed & saved.")
 
+            # 5. Refresh & Save IT Skills
+            it_edit = page.locator("#lazyITSkills .edit, div:has-text('IT skills') .edit").first
+            if it_edit.count() > 0:
+                it_edit.click()
+                page.wait_for_timeout(1200)
+                it_save = page.locator("button:has-text('Save'):visible").first
+                if it_save.count() > 0:
+                    it_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] IT Skills refreshed & saved.")
+                elif page.locator(".crossIcon, button:has-text('Cancel'):visible").count() > 0:
+                    page.keyboard.press("Escape")
+
+            # 6. Refresh & Save Career Profile
+            career_edit = page.locator("#lazyDesiredProfile .edit, div:has-text('Career profile') .edit").first
+            if career_edit.count() > 0:
+                career_edit.click()
+                page.wait_for_timeout(1200)
+                career_save = page.locator("button:has-text('Save'):visible").first
+                if career_save.count() > 0:
+                    career_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] Career Profile refreshed & saved.")
+
             return True
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
@@ -196,8 +220,10 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                     page.wait_for_timeout(800)
 
             # 2. Optimize & Save About section on profile page
-            about_edit = page.locator("button[aria-label='Edit about'], a[href*='edit/forms/summary']").first
+            about_edit = page.locator("a[aria-label='Edit about'], button[aria-label='Edit about']").first
             if about_edit.count() > 0:
+                about_edit.scroll_into_view_if_needed()
+                page.wait_for_timeout(500)
                 about_edit.click()
                 page.wait_for_timeout(1500)
                 about_box = page.locator("textarea").first
@@ -219,6 +245,30 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                     skills_save.click()
                     page.wait_for_timeout(1500)
                     print("[naukri] Key Skills refreshed & saved.")
+
+            # 5. Refresh & Save IT Skills
+            it_edit = page.locator("#lazyITSkills .edit, div:has-text('IT skills') .edit").first
+            if it_edit.count() > 0:
+                it_edit.click()
+                page.wait_for_timeout(1200)
+                it_save = page.locator("button:has-text('Save'):visible").first
+                if it_save.count() > 0:
+                    it_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] IT Skills refreshed & saved.")
+                elif page.locator(".crossIcon, button:has-text('Cancel'):visible").count() > 0:
+                    page.keyboard.press("Escape")
+
+            # 6. Refresh & Save Career Profile
+            career_edit = page.locator("#lazyDesiredProfile .edit, div:has-text('Career profile') .edit").first
+            if career_edit.count() > 0:
+                career_edit.click()
+                page.wait_for_timeout(1200)
+                career_save = page.locator("button:has-text('Save'):visible").first
+                if career_save.count() > 0:
+                    career_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] Career Profile refreshed & saved.")
 
             return True
         except Exception as exc:
