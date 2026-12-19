@@ -68,6 +68,10 @@ interface StatusData {
     github_url?: string;
     portfolio_url?: string;
     gemini_api_key?: string;
+    gmail_user?: string;
+    gmail_app_password?: string;
+    telegram_bot_token?: string;
+    telegram_chat_id?: string;
   };
 }
 
@@ -99,6 +103,11 @@ export default function App() {
   const [githubUrl, setGithubUrl] = useState('');
   const [portfolioUrl, setPortfolioUrl] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
+  const [gmailUser, setGmailUser] = useState('');
+  const [gmailPass, setGmailPass] = useState('');
+  const [tgToken, setTgToken] = useState('');
+  const [tgChat, setTgChat] = useState('');
+  const [draftMsg, setDraftMsg] = useState('');
   const [copiedLink, setCopiedLink] = useState('');
 
   // JobPitch AI state
@@ -142,6 +151,10 @@ export default function App() {
         setGithubUrl(data.profile.github_url || '');
         setPortfolioUrl(data.profile.portfolio_url || '');
         setGeminiKey(data.profile.gemini_api_key || '');
+        setGmailUser(data.profile.gmail_user || '');
+        setGmailPass(data.profile.gmail_app_password || '');
+        setTgToken(data.profile.telegram_bot_token || '');
+        setTgChat(data.profile.telegram_chat_id || '');
       }
     } catch (e) {
       console.error(e);
@@ -210,6 +223,10 @@ export default function App() {
       github_url: githubUrl.trim(),
       portfolio_url: portfolioUrl.trim(),
       gemini_api_key: geminiKey.trim(),
+      gmail_user: gmailUser.trim(),
+      gmail_app_password: gmailPass.trim(),
+      telegram_bot_token: tgToken.trim(),
+      telegram_chat_id: tgChat.trim(),
     };
     if (headline.trim()) payload.headline = headline.trim();
     await fetch('/api/profile', {
@@ -254,6 +271,17 @@ export default function App() {
     } finally {
       setJpLoading(false);
     }
+  };
+
+  const createGmailDraft = async (to: string, subject: string, body: string) => {
+    setDraftMsg('');
+    const res = await fetch('/api/jobpitch/gmail-draft', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, body }),
+    }).then((r) => r.json());
+    setDraftMsg(res.ok ? res.message : res.error || 'Failed to create draft');
+    setTimeout(() => setDraftMsg(''), 4000);
   };
 
   const openPitchForJob = (job: JobItem) => {
@@ -429,13 +457,21 @@ export default function App() {
                   Track daily volume, trigger individual stages, or jump into any portal workspace.
                 </p>
               </div>
-              <button
-                disabled={isRunning}
-                onClick={() => post('/api/run')}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
-              >
-                {isRunning ? 'Running...' : 'Run Morning Optimizer'}
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => post('/api/digest/send')}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
+                >
+                  Send Digest Now
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={() => post('/api/run')}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
+                >
+                  {isRunning ? 'Running...' : 'Run Morning Optimizer'}
+                </button>
+              </div>
             </div>
 
             {/* KPI Strip */}
@@ -474,7 +510,7 @@ export default function App() {
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                 Daily Automation Pipeline (IST)
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                 {(status?.scheduler?.slots || []).map((slot, idx) => (
                   <div key={slot.time} className="bg-slate-950 border border-white/10 rounded-lg p-3 relative">
                     <div className="text-[11px] font-semibold text-indigo-400">
@@ -985,6 +1021,12 @@ export default function App() {
                             >
                               Copy
                             </button>
+                            <button
+                              onClick={() => createGmailDraft(jpResult.recruiter_email || '', jpResult.direct_subject || '', jpResult.direct_body || '')}
+                              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white"
+                            >
+                              Save Gmail Draft
+                            </button>
                             <a
                               href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(jpResult.recruiter_email || '')}&su=${encodeURIComponent(jpResult.direct_subject || '')}&body=${encodeURIComponent(jpResult.direct_body || '')}`}
                               target="_blank"
@@ -995,6 +1037,7 @@ export default function App() {
                             </a>
                           </div>
                         </div>
+                        {draftMsg && <div className="text-[11px] text-emerald-400">{draftMsg}</div>}
                         <div className="text-slate-300 font-medium">Subject: {jpResult.direct_subject}</div>
                         <div className="text-slate-400 whitespace-pre-wrap">{jpResult.direct_body}</div>
                       </div>
@@ -1057,6 +1100,25 @@ export default function App() {
                             </div>
                           </div>
                           <div className="text-slate-400 whitespace-pre-wrap">{jpResult.followup_body}</div>
+                        </div>
+                      )}
+
+                      {jpResult.tailored_bullets?.length > 0 && (
+                        <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-2">
+                          <div className="flex items-center justify-between font-semibold text-sky-300">
+                            <span>Tailored Resume Bullets (ATS-Optimized)</span>
+                            <button
+                              onClick={() => copyText('Bullets', jpResult.tailored_bullets.map((b: string) => `• ${b}`).join('\n'))}
+                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                            >
+                              Copy All
+                            </button>
+                          </div>
+                          <ul className="space-y-1 text-slate-300 list-disc pl-4">
+                            {jpResult.tailored_bullets.map((b: string, idx: number) => (
+                              <li key={idx}>{b}</li>
+                            ))}
+                          </ul>
                         </div>
                       )}
 
@@ -1283,6 +1345,41 @@ export default function App() {
                     value={geminiKey}
                     onChange={(e) => setGeminiKey(e.target.value)}
                     placeholder="AIza..."
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Gmail Address (Drafts & Digest)</label>
+                  <input
+                    value={gmailUser}
+                    onChange={(e) => setGmailUser(e.target.value)}
+                    placeholder="you@gmail.com"
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Gmail App Password (16-char)</label>
+                  <input
+                    type="password"
+                    value={gmailPass}
+                    onChange={(e) => setGmailPass(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Telegram Bot Token (Digest)</label>
+                  <input
+                    type="password"
+                    value={tgToken}
+                    onChange={(e) => setTgToken(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Telegram Chat ID (Digest)</label>
+                  <input
+                    value={tgChat}
+                    onChange={(e) => setTgChat(e.target.value)}
                     className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
                   />
                 </div>
