@@ -406,12 +406,13 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container", timeout=10000)
+                        page.wait_for_selector("a[href*='/jobs/view/'], [data-occludable-job-id], .job-card-container", timeout=12000)
                     except Exception:
+                        print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
                     page.wait_for_timeout(1500)
 
-                    cards = page.locator("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container").all()
+                    cards = page.locator("li:has(a[href*='/jobs/view/']), [data-occludable-job-id], .job-card-container").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
@@ -675,12 +676,13 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container", timeout=10000)
+                        page.wait_for_selector("a[href*='/jobs/view/'], [data-occludable-job-id], .job-card-container", timeout=12000)
                     except Exception:
+                        print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
                     page.wait_for_timeout(1500)
 
-                    cards = page.locator("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container").all()
+                    cards = page.locator("li:has(a[href*='/jobs/view/']), [data-occludable-job-id], .job-card-container").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
@@ -953,12 +955,13 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container", timeout=10000)
+                        page.wait_for_selector("a[href*='/jobs/view/'], [data-occludable-job-id], .job-card-container", timeout=12000)
                     except Exception:
+                        print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
                     page.wait_for_timeout(1500)
 
-                    cards = page.locator("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container").all()
+                    cards = page.locator("li:has(a[href*='/jobs/view/']), [data-occludable-job-id], .job-card-container").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
