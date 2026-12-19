@@ -5,6 +5,7 @@ interface JobItem {
   company: string;
   url: string;
   posted: string;
+  score?: number;
   reason?: string;
   added_at?: string;
   applied_at?: string;
@@ -493,6 +494,7 @@ export default function App() {
                             {job.company} — {job.title} ↗
                           </a>
                           <div className="text-[11px] text-slate-400 truncate">
+                            {job.score ? `${job.score}/5 ★ • ` : ''}
                             {job.posted} • {job.reason}
                           </div>
                         </div>
@@ -529,7 +531,10 @@ export default function App() {
                         >
                           {job.company} — {job.title} ↗
                         </a>
-                        <div className="text-[11px] text-slate-400">{job.applied_at}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {job.score ? `${job.score}/5 ★ • ` : ''}
+                          {job.applied_at}
+                        </div>
                       </div>
                     ))
                   ) : (

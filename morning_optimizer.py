@@ -19,7 +19,7 @@ APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
 INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
 
 
-def _add_applied_job(title: str, company: str, url: str, posted: str):
+def _add_applied_job(title: str, company: str, url: str, posted: str, score: int = 5):
     items = []
     if APPLIED_JOBS_PATH.exists():
         try:
@@ -31,10 +31,55 @@ def _add_applied_job(title: str, company: str, url: str, posted: str):
         "company": company,
         "url": url,
         "posted": posted or "<=2d",
+        "score": score,
         "applied_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "date": datetime.now().strftime("%Y-%m-%d"),
     })
     APPLIED_JOBS_PATH.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
+
+
+def _score_job(title: str, snippet: str, profile: dict) -> int:
+    text = f"{title} {snippet}".lower()
+    roles = [r.lower() for r in (profile.get("target_roles") or [])]
+    skills = [s.lower() for s in (profile.get("skills") or [])]
+
+    role_hit = any(r in title.lower() or any(w in title.lower() for w in r.split() if len(w) > 3) for r in roles)
+    matched_skills = sum(1 for s in skills if s in text)
+    skill_score = min(3, round((matched_skills / max(1, min(len(skills), 6))) * 3))
+    score = (2 if role_hit else 1) + skill_score
+    return max(1, min(5, score))
+
+
+def _answer_naukri_questionnaire(job_page, profile: dict):
+    drawer = job_page.locator(".chatbot_Drawer, .botItem, div[class*='chatbot']").first
+    if drawer.count() == 0:
+        return
+    exp = str(profile.get("experience_years") or "3")
+    notice = str(profile.get("notice_period") or "15 days")
+    curr_ctc = str(profile.get("current_ctc") or "10")
+    exp_ctc = str(profile.get("expected_ctc") or "16")
+
+    for _ in range(5):
+        inp = job_page.locator(".chatbot_Drawer input:visible, .chatbot_Drawer textarea:visible").first
+        if inp.count() == 0:
+            break
+        q_text = job_page.locator(".chatbot_Drawer").inner_text().lower()
+        val = exp
+        if "notice" in q_text:
+            val = notice
+        elif "expected" in q_text or "ectc" in q_text:
+            val = exp_ctc
+        elif "current" in q_text or "ctc" in q_text or "salary" in q_text:
+            val = curr_ctc
+        inp.fill(val)
+        job_page.wait_for_timeout(400)
+        save_btn = job_page.locator(".chatbot_Drawer button:has-text('Save'), .chatbot_Drawer .sendMsg").first
+        if save_btn.count() > 0:
+            save_btn.click()
+            job_page.wait_for_timeout(1000)
+        else:
+            inp.press("Enter")
+            job_page.wait_for_timeout(1000)
 
 
 def _norm_url(url: str) -> str:
@@ -45,7 +90,7 @@ def _job_key(title: str, company: str) -> tuple[str, str]:
     return (company.strip().lower(), title.strip().lower())
 
 
-def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str):
+def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str, score: int = 3):
     items = []
     if MANUAL_JOBS_PATH.exists():
         try:
@@ -64,6 +109,7 @@ def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str
         "company": company,
         "url": url,
         "posted": posted or "<=2d",
+        "score": score,
         "reason": reason,
         "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     })
@@ -358,6 +404,13 @@ def auto_apply_naukri(
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
 
+                        snippet = card.inner_text()
+                        score = _score_job(title, snippet, profile)
+                        if score < 3:
+                            _add_manual_job(title, company, href, posted_txt, f"Low match ({score}/5 ★)", score)
+                            print(f"[naukri-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
+                            continue
+
                         job_page = ctx.new_page()
                         try:
                             job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
@@ -365,25 +418,26 @@ def auto_apply_naukri(
                             ext_btn = job_page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
                             if ext_btn.count() > 0:
                                 ext_href = ext_btn.get_attribute("href") or href
-                                _add_manual_job(title, company, ext_href, posted_txt, "Apply on company site")
-                                print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
+                                _add_manual_job(title, company, ext_href, posted_txt, "Apply on company site", score)
+                                print(f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
                                 continue
                             apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
                             if apply_btn.count() > 0:
                                 apply_btn.click()
                                 job_page.wait_for_timeout(1500)
+                                _answer_naukri_questionnaire(job_page, profile)
                                 if "naukri.com" not in job_page.url:
-                                    _add_manual_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site")
-                                    print(f"[naukri-apply] Saved to Manual Apply (3rd-party): {title} ({company})")
+                                    _add_manual_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site", score)
+                                    print(f"[naukri-apply] Saved to Manual Apply (3rd-party, {score}/5 ★): {title} ({company})")
                                 else:
                                     applied_count += 1
-                                    _add_applied_job(title, company, href, posted_txt)
-                                    print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
+                                    _add_applied_job(title, company, href, posted_txt, score)
+                                    print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title}")
                             else:
-                                _add_manual_job(title, company, href, posted_txt, "Manual apply required")
-                                print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
+                                _add_manual_job(title, company, href, posted_txt, "Manual apply required", score)
+                                print(f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
                         except Exception:
-                            _add_manual_job(title, company, href, posted_txt, "Could not auto-apply")
+                            _add_manual_job(title, company, href, posted_txt, "Could not auto-apply", score)
                         finally:
                             job_page.close()
 
