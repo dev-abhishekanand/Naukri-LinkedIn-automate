@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 
+interface ManualJob {
+  title: string;
+  company: string;
+  url: string;
+  posted: string;
+  reason: string;
+  added_at: string;
+}
+
 interface StatusData {
   is_running: boolean;
   task: string;
@@ -7,6 +16,7 @@ interface StatusData {
   last_run: string | null;
   last_exit_code: number | null;
   sessions: { naukri: boolean; linkedin: boolean };
+  manual_jobs?: ManualJob[];
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -67,6 +77,15 @@ export default function App() {
 
   const loginPortal = async (portal: 'naukri' | 'linkedin') => {
     await fetch(`/api/login/${portal}`, { method: 'POST' });
+    fetchStatus();
+  };
+
+  const removeManualJob = async (url: string) => {
+    await fetch('/api/manual-jobs/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
     fetchStatus();
   };
 
@@ -146,17 +165,62 @@ export default function App() {
           ))}
         </div>
 
-        <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
-            <span className="text-xs text-slate-400">{runMeta}</span>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
+              <span className="text-xs text-slate-400">{runMeta}</span>
+            </div>
+            <pre
+              ref={logsEndRef}
+              className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-64 overflow-y-auto whitespace-pre-wrap"
+            >
+              {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
+            </pre>
           </div>
-          <pre
-            ref={logsEndRef}
-            className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-52 overflow-y-auto whitespace-pre-wrap"
-          >
-            {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
-          </pre>
+
+          <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-200">
+                Manual Apply ({status?.manual_jobs?.length || 0})
+              </h2>
+              <span className="text-xs text-slate-400">Company / 3rd-party links</span>
+            </div>
+            <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-64 overflow-y-auto space-y-2">
+              {status?.manual_jobs?.length ? (
+                status.manual_jobs.map((job) => (
+                  <div
+                    key={job.url}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-white/5"
+                  >
+                    <div className="min-w-0">
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-semibold text-indigo-400 hover:underline block truncate"
+                      >
+                        {job.company} — {job.title} ↗
+                      </a>
+                      <div className="text-[11px] text-slate-400 truncate">
+                        {job.posted} • {job.reason}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => removeManualJob(job.url)}
+                      className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 shrink-0"
+                    >
+                      Done
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="text-xs text-slate-500 p-2">
+                  No external/company-site jobs queued yet.
+                </div>
+              )}
+            </div>
+          </div>
         </div>
 
         <form onSubmit={saveProfile} className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-4">

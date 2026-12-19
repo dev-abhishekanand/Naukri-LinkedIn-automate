@@ -14,6 +14,22 @@ ROOT_DIR = Path(__file__).resolve().parent
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 SESSIONS_DIR = ROOT_DIR / "sessions"
+MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
+
+
+def load_manual_jobs() -> list:
+    if not MANUAL_JOBS_PATH.exists():
+        return []
+    try:
+        return json.loads(MANUAL_JOBS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def remove_manual_job(url: str) -> list:
+    items = [j for j in load_manual_jobs() if j.get("url") != url]
+    MANUAL_JOBS_PATH.write_text(json.dumps(items, indent=2), encoding="utf-8")
+    return items
 
 state_lock = threading.Lock()
 run_state = {
@@ -103,6 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                 "linkedin": (SESSIONS_DIR / "linkedin").exists(),
             }
             snapshot["profile"] = load_profile()
+            snapshot["manual_jobs"] = load_manual_jobs()
             self._send_json(snapshot)
             return
 
@@ -139,6 +156,14 @@ class Handler(BaseHTTPRequestHandler):
             portal = path.rsplit("/", 1)[-1]
             started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--login", portal], f"Login: {portal}")
             self._send_json({"ok": started, "message": f"Opening {portal} login" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/manual-jobs/remove":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            items = remove_manual_job(payload.get("url", ""))
+            self._send_json({"ok": True, "manual_jobs": items})
             return
 
         self._send_json({"error": "Not found"}, 404)

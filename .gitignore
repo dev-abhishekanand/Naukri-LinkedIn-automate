@@ -98,3 +98,4 @@ web/dist/
 sessions/
 screenshots/
 frontend/dist/
+manual_apply_jobs.json

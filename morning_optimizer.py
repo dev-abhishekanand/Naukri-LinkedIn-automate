@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -13,6 +14,27 @@ SESSIONS_DIR = ROOT_DIR / "sessions"
 SCREENSHOTS_DIR = ROOT_DIR / "screenshots"
 RESUME_SRC = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
+MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
+
+
+def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str):
+    items = []
+    if MANUAL_JOBS_PATH.exists():
+        try:
+            items = json.loads(MANUAL_JOBS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            items = []
+    if any(i.get("url") == url for i in items):
+        return
+    items.insert(0, {
+        "title": title,
+        "company": company,
+        "url": url,
+        "posted": posted or "<=2d",
+        "reason": reason,
+        "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    })
+    MANUAL_JOBS_PATH.write_text(json.dumps(items[:100], indent=2), encoding="utf-8")
 
 
 def load_profile() -> dict:
@@ -246,6 +268,8 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
                     if title_el.count() == 0:
                         continue
                     title = title_el.inner_text().strip()
+                    comp_el = card.locator("a.comp-name, .companyInfo a, .row2 a").first
+                    company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
                     href = title_el.get_attribute("href") or ""
                     posted_el = card.locator(".job-post-day, .fleft.postedDate, span:has-text('day'), span:has-text('Today'), span:has-text('Just now')").first
                     posted_txt = posted_el.inner_text().strip() if posted_el.count() > 0 else ""
@@ -259,15 +283,24 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
                     try:
                         job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
                         job_page.wait_for_timeout(1500)
-                        ext_btn = job_page.locator("button:has-text('Apply on company site')").first
+                        ext_btn = job_page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
                         if ext_btn.count() > 0:
+                            ext_href = ext_btn.get_attribute("href") or href
+                            _add_manual_job(title, company, ext_href, posted_txt, "Apply on company site")
+                            print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
                             continue
                         apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
                         if apply_btn.count() > 0:
                             apply_btn.click()
                             job_page.wait_for_timeout(1500)
-                            applied_count += 1
-                            print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
+                            if "naukri.com" not in job_page.url:
+                                _add_manual_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site")
+                                print(f"[naukri-apply] Saved to Manual Apply (3rd-party): {title} ({company})")
+                            else:
+                                applied_count += 1
+                                print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
+                        else:
+                            _add_manual_job(title, company, href, posted_txt, "Manual apply required")
                     except Exception:
                         pass
                     finally:
