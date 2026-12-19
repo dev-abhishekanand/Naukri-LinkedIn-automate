@@ -127,6 +127,8 @@ scheduler_state = {
         {"time": "08:45 IST", "label": "Profile & Resume Optimize Only"},
         {"time": "09:00 - 09:30 IST", "label": "Naukri Auto-Apply (Max 25)"},
         {"time": "09:30 - 10:00 IST", "label": "LinkedIn Easy Apply (Max 25)"},
+        {"time": "10:00 - 10:20 IST", "label": "Instahyre Auto-Apply (Max 25)"},
+        {"time": "10:20 - 10:45 IST", "label": "Hirist Auto-Apply (Max 25)"},
     ],
 }
 
@@ -154,6 +156,18 @@ def scheduler_loop():
                         run_subprocess(
                             [sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"],
                             "Scheduled 9:30 AM LinkedIn Easy Apply (25)",
+                        )
+                    elif hhmm == "10:00":
+                        scheduler_state["last_slot"] = slot_key
+                        run_subprocess(
+                            [sys.executable, "-u", "morning_optimizer.py", "--apply-instahyre", "--max-apply", "25", "--time-limit", "20"],
+                            "Scheduled 10:00 AM Instahyre Auto-Apply (25)",
+                        )
+                    elif hhmm == "10:20":
+                        scheduler_state["last_slot"] = slot_key
+                        run_subprocess(
+                            [sys.executable, "-u", "morning_optimizer.py", "--apply-hirist", "--max-apply", "25", "--time-limit", "25"],
+                            "Scheduled 10:20 AM Hirist Auto-Apply (25)",
                         )
         except Exception:
             pass

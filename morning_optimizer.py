@@ -1333,32 +1333,30 @@ def auto_apply_hirist(
         ctx = launch_context(p, "hirist", headless=headless)
         page = ctx.new_page()
         try:
-            for role in roles[:3]:
+            for kw in ["react-jobs", "frontend-jobs", "javascript-jobs"]:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                slug = role.lower().replace(" ", "-").replace("+", "")
-                search_url = f"https://www.hirist.tech/search/{slug}"
+                search_url = f"https://www.hirist.com/k/{kw}"
                 print(f"[hirist-apply] Searching: {search_url}")
                 page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_timeout(3000)
 
-                cards = page.locator("div.job-card, div[class*='jobCard'], article").all()
-                print(f"[hirist-apply] Found {len(cards)} jobs for '{role}' on Hirist.")
+                cards = page.locator("a[href*='/j/']").all()
+                print(f"[hirist-apply] Found {len(cards)} jobs for '{kw}' on Hirist.")
 
                 for card in cards:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     try:
                         txt = card.inner_text().strip()
-                        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
-                        link_el = card.locator("a").first
-                        title = link_el.inner_text().strip() if link_el.count() > 0 else (lines[0] if lines else "Hirist Job")
-                        href = link_el.get_attribute("href") if link_el.count() > 0 else ""
-                        if href and href.startswith("/"):
-                            href = "https://www.hirist.tech" + href
+                        href = card.get_attribute("href") or ""
+                        if href.startswith("/"):
+                            href = "https://www.hirist.com" + href
                         if not href:
                             continue
-                        company = lines[1] if len(lines) > 1 else "Company"
+                        parts = [p.strip() for p in txt.split(" - ", 1)]
+                        company = parts[0] if len(parts) > 1 else "Company"
+                        title = (parts[1] if len(parts) > 1 else txt).split("\n")[0][:90]
 
                         clean_href = _norm_url(href)
                         key = _job_key(title, company)
