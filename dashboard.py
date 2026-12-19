@@ -276,10 +276,19 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         "generationConfig": {"response_mime_type": "application/json"},
     }).encode("utf-8")
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-    req = urllib.request.Request(url, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=45) as resp:
-        res_data = json.loads(resp.read().decode("utf-8"))
+    last_err = None
+    res_data = None
+    for model in ("gemini-flash-latest", "gemini-pro-latest", "gemini-2.5-flash"):
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            req = urllib.request.Request(url, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                res_data = json.loads(resp.read().decode("utf-8"))
+                break
+        except Exception as exc:
+            last_err = exc
+    if res_data is None:
+        raise last_err or RuntimeError("Gemini request failed")
 
     raw_text = res_data["candidates"][0]["content"]["parts"][0]["text"]
     parsed = json.loads(raw_text)
