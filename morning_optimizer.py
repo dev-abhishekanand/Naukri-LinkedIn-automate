@@ -406,14 +406,22 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("a[href*='/jobs/view/'], [data-occludable-job-id], .job-card-container", timeout=12000)
+                        page.wait_for_selector("a[href*='/jobs/view/'], [data-job-id], .job-card-container", timeout=12000)
                     except Exception:
                         print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
-                    page.wait_for_timeout(1500)
+
+                    # Scroll the left-pane job list so LinkedIn renders all ~25 cards on page 1
+                    for _ in range(5):
+                        page.evaluate("""() => {
+                            const pane = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div, main');
+                            if (pane) pane.scrollTop += 700;
+                            window.scrollBy(0, 500);
+                        }""")
+                        page.wait_for_timeout(500)
 
                     cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
-                    if not cards:
+                    if len(cards) <= 1:
                         cards = page.locator("a[href*='/jobs/view/']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
@@ -679,14 +687,22 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("a[href*='/jobs/view/'], [data-occludable-job-id], .job-card-container", timeout=12000)
+                        page.wait_for_selector("a[href*='/jobs/view/'], [data-job-id], .job-card-container", timeout=12000)
                     except Exception:
                         print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
-                    page.wait_for_timeout(1500)
+
+                    # Scroll the left-pane job list so LinkedIn renders all ~25 cards on page 1
+                    for _ in range(5):
+                        page.evaluate("""() => {
+                            const pane = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div, main');
+                            if (pane) pane.scrollTop += 700;
+                            window.scrollBy(0, 500);
+                        }""")
+                        page.wait_for_timeout(500)
 
                     cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
-                    if not cards:
+                    if len(cards) <= 1:
                         cards = page.locator("a[href*='/jobs/view/']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
@@ -961,14 +977,22 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Searching: {role} in {loc}...")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        page.wait_for_selector("a[href*='/jobs/view/'], [data-occludable-job-id], .job-card-container", timeout=12000)
+                        page.wait_for_selector("a[href*='/jobs/view/'], [data-job-id], .job-card-container", timeout=12000)
                     except Exception:
                         print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
                         continue
-                    page.wait_for_timeout(1500)
+
+                    # Scroll the left-pane job list so LinkedIn renders all ~25 cards on page 1
+                    for _ in range(5):
+                        page.evaluate("""() => {
+                            const pane = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div, main');
+                            if (pane) pane.scrollTop += 700;
+                            window.scrollBy(0, 500);
+                        }""")
+                        page.wait_for_timeout(500)
 
                     cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
-                    if not cards:
+                    if len(cards) <= 1:
                         cards = page.locator("a[href*='/jobs/view/']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
