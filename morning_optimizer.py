@@ -412,20 +412,23 @@ def auto_apply_linkedin(
                         continue
                     page.wait_for_timeout(1500)
 
-                    cards = page.locator("li:has(a[href*='/jobs/view/']), [data-occludable-job-id], .job-card-container").all()
+                    cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
+                    if not cards:
+                        cards = page.locator("a[href*='/jobs/view/']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
                         if applied_count >= max_apply:
                             break
-                        link_el = card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
+                        is_anchor = card.evaluate("el => el.tagName === 'A'")
+                        link_el = card if is_anchor else card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
                         if link_el.count() == 0:
                             continue
                         title = link_el.inner_text().strip().split("\n")[0]
                         href = link_el.get_attribute("href") or ""
                         if href.startswith("/"):
                             href = "https://www.linkedin.com" + href
-                        comp_el = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                        comp_el = card.locator("..").locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first if is_anchor else card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
                         company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
 
                         if not title or not href:
@@ -682,20 +685,23 @@ def auto_apply_linkedin(
                         continue
                     page.wait_for_timeout(1500)
 
-                    cards = page.locator("li:has(a[href*='/jobs/view/']), [data-occludable-job-id], .job-card-container").all()
+                    cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
+                    if not cards:
+                        cards = page.locator("a[href*='/jobs/view/']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
                         if applied_count >= max_apply:
                             break
-                        link_el = card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
+                        is_anchor = card.evaluate("el => el.tagName === 'A'")
+                        link_el = card if is_anchor else card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
                         if link_el.count() == 0:
                             continue
                         title = link_el.inner_text().strip().split("\n")[0]
                         href = link_el.get_attribute("href") or ""
                         if href.startswith("/"):
                             href = "https://www.linkedin.com" + href
-                        comp_el = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                        comp_el = card.locator("..").locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first if is_anchor else card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
                         company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
 
                         if not title or not href:
@@ -961,20 +967,23 @@ def auto_apply_linkedin(
                         continue
                     page.wait_for_timeout(1500)
 
-                    cards = page.locator("li:has(a[href*='/jobs/view/']), [data-occludable-job-id], .job-card-container").all()
+                    cards = page.locator("li:has(a[href*='/jobs/view/']), div[data-job-id], .job-card-container").all()
+                    if not cards:
+                        cards = page.locator("a[href*='/jobs/view/']").all()
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
                         if applied_count >= max_apply:
                             break
-                        link_el = card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
+                        is_anchor = card.evaluate("el => el.tagName === 'A'")
+                        link_el = card if is_anchor else card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
                         if link_el.count() == 0:
                             continue
                         title = link_el.inner_text().strip().split("\n")[0]
                         href = link_el.get_attribute("href") or ""
                         if href.startswith("/"):
                             href = "https://www.linkedin.com" + href
-                        comp_el = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                        comp_el = card.locator("..").locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first if is_anchor else card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
                         company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
 
                         if not title or not href:
