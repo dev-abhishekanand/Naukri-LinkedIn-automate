@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Morning Optimizer Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <header class="border-b border-white/10 bg-slate-950/90 sticky top-0 z-20 px-6 py-4">
+    <div class="max-w-5xl mx-auto flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-semibold">Naukri & LinkedIn Morning Optimizer</h1>
+        <p class="text-xs text-slate-400">Daily Resume Upload, Headline, Summary & Key Skills</p>
+      </div>
+      <button id="runBtn" onclick="runOptimizer()"
+        class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50">
+        Run Morning Optimizer
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-6 py-6 space-y-6">
+    <!-- Portal Sessions -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div class="bg-slate-900/80 border border-white/10 rounded-xl p-4 flex items-center justify-between">
+        <div>
+          <div class="font-semibold">Naukri</div>
+          <div id="naukriStatus" class="text-xs text-slate-400">Checking...</div>
+        </div>
+        <button onclick="loginPortal('naukri')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10">
+          Connect / Re-login
+        </button>
+      </div>
+      <div class="bg-slate-900/80 border border-white/10 rounded-xl p-4 flex items-center justify-between">
+        <div>
+          <div class="font-semibold">LinkedIn</div>
+          <div id="linkedinStatus" class="text-xs text-slate-400">Checking...</div>
+        </div>
+        <button onclick="loginPortal('linkedin')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10">
+          Connect / Re-login
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Logs -->
+    <div class="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
+        <span id="runMeta" class="text-xs text-slate-400">Idle</span>
+      </div>
+      <pre id="logsBox" class="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-52 overflow-y-auto whitespace-pre-wrap">No runs yet.</pre>
+    </div>
+
+    <!-- Profile Editor -->
+    <form onsubmit="saveProfile(event)" class="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-slate-200">Profile Keywords (profile.yaml)</h2>
+        <span id="saveMsg" class="text-xs text-emerald-400"></span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <div class="sm:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Custom Headline (optional, overrides auto-generated)</label>
+          <input id="headlineInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Target Roles (comma-separated)</label>
+          <input id="rolesInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Experience (years)</label>
+          <input id="expInput" type="number" step="0.5" class="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs text-slate-400 mb-1">Core Skills (comma-separated)</label>
+          <input id="skillsInput" class="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2" />
+        </div>
+      </div>
+      <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">
+        Save Profile
+      </button>
+    </form>
+  </main>
+
+  <script>
+    let profileLoaded = false;
+
+    async function fetchStatus() {
+      const res = await fetch('/api/status');
+      const data = await res.json();
+
+      document.getElementById('naukriStatus').textContent = data.sessions?.naukri ? 'Session saved' : 'Not connected';
+      document.getElementById('linkedinStatus').textContent = data.sessions?.linkedin ? 'Session saved' : 'Not connected';
+
+      const btn = document.getElementById('runBtn');
+      btn.disabled = data.is_running;
+      btn.textContent = data.is_running ? 'Running...' : 'Run Morning Optimizer';
+
+      const meta = data.is_running
+        ? `Running: ${data.task}`
+        : data.last_run
+          ? `Last run: ${data.last_run} (exit ${data.last_exit_code})`
+          : 'Idle';
+      document.getElementById('runMeta').textContent = meta;
+
+      if (data.logs && data.logs.length) {
+        const box = document.getElementById('logsBox');
+        box.textContent = data.logs.join('\n');
+        box.scrollTop = box.scrollHeight;
+      }
+
+      if (!profileLoaded && data.profile) {
+        profileLoaded = true;
+        document.getElementById('headlineInput').value = data.profile.headline || '';
+        document.getElementById('rolesInput').value = (data.profile.target_roles || []).join(', ');
+        document.getElementById('skillsInput').value = (data.profile.skills || []).join(', ');
+        document.getElementById('expInput').value = data.profile.experience_years || '';
+      }
+    }
+
+    async function runOptimizer() {
+      await fetch('/api/run', { method: 'POST' });
+      fetchStatus();
+    }
+
+    async function loginPortal(portal) {
+      await fetch('/api/login/' + portal, { method: 'POST' });
+      fetchStatus();
+    }
+
+    async function saveProfile(e) {
+      e.preventDefault();
+      const payload = {
+        headline: document.getElementById('headlineInput').value.trim(),
+        target_roles: document.getElementById('rolesInput').value.split(',').map(s => s.trim()).filter(Boolean),
+        skills: document.getElementById('skillsInput').value.split(',').map(s => s.trim()).filter(Boolean),
+        experience_years: parseFloat(document.getElementById('expInput').value) || 0,
+      };
+      if (!payload.headline) delete payload.headline;
+      await fetch('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile: payload }),
+      });
+      document.getElementById('saveMsg').textContent = 'Saved!';
+      setTimeout(() => document.getElementById('saveMsg').textContent = '', 2500);
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 2000);
+  </script>
+</body>
+</html>
