@@ -18,6 +18,33 @@ MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
 APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
 INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
 RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
+DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
+
+
+def load_daily_tracker() -> list:
+    if not DAILY_TRACKER_PATH.exists():
+        return []
+    try:
+        raw = json.loads(DAILY_TRACKER_PATH.read_text(encoding="utf-8"))
+        rows = [{"date": d, **vals} for d, vals in raw.items()]
+        rows.sort(key=lambda r: r["date"], reverse=True)
+        return rows
+    except Exception:
+        return []
+
+
+def bump_manual_applied():
+    today = datetime.now().strftime("%Y-%m-%d")
+    data = {}
+    if DAILY_TRACKER_PATH.exists():
+        try:
+            data = json.loads(DAILY_TRACKER_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    entry = data.get(today, {"auto_applied": 0, "manual_applied": 0, "manual_queued": 0, "profile_refreshed": 0})
+    entry["manual_applied"] = entry.get("manual_applied", 0) + 1
+    data[today] = entry
+    DAILY_TRACKER_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def load_json_list(path: Path) -> list:
@@ -132,6 +159,7 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["applied_jobs"] = applied
             snapshot["applied_today"] = sum(1 for j in applied if j.get("date") == today_str)
             snapshot["naukri_inbox"] = load_json_list(INBOX_PATH)
+            snapshot["daily_tracker"] = load_daily_tracker()
             snapshot["resume_info"] = {
                 "filename": RESUME_PATH.name,
                 "exists": RESUME_PATH.exists(),
@@ -221,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             payload = json.loads(raw)
             items = remove_manual_job(payload.get("url", ""))
+            bump_manual_applied()
             self._send_json({"ok": True, "manual_jobs": items})
             return
 

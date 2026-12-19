@@ -22,6 +22,13 @@ interface StatusData {
   applied_jobs?: JobItem[];
   applied_today?: number;
   naukri_inbox?: Array<{ summary: string; fetched_at: string }>;
+  daily_tracker?: Array<{
+    date: string;
+    auto_applied: number;
+    manual_applied: number;
+    manual_queued: number;
+    profile_refreshed: number;
+  }>;
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   profile: {
     headline?: string;
@@ -510,6 +517,47 @@ export default function App() {
                     <div className="text-xs text-slate-500 p-2">No external/company-site jobs queued yet.</div>
                   )}
                 </div>
+              </div>
+            </div>
+
+            {/* Daily Application Tracker */}
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-200">Daily Application Tracker</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400 border-b border-white/10 uppercase">
+                    <tr>
+                      <th className="py-2 pr-4">Date</th>
+                      <th className="py-2 pr-4">Auto-Applied</th>
+                      <th className="py-2 pr-4">Manual Applied</th>
+                      <th className="py-2 pr-4">Manual Queued</th>
+                      <th className="py-2 pr-4">Profile Refreshed</th>
+                      <th className="py-2">Total Applied</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {status?.daily_tracker?.length ? (
+                      status.daily_tracker.map((row) => (
+                        <tr key={row.date}>
+                          <td className="py-2 pr-4 font-medium text-slate-200">{row.date}</td>
+                          <td className="py-2 pr-4 text-emerald-400 font-semibold">{row.auto_applied}</td>
+                          <td className="py-2 pr-4 text-sky-400 font-semibold">{row.manual_applied}</td>
+                          <td className="py-2 pr-4 text-amber-400">{row.manual_queued}</td>
+                          <td className="py-2 pr-4 text-slate-300">{row.profile_refreshed}x</td>
+                          <td className="py-2 font-bold text-indigo-400">
+                            {row.auto_applied + row.manual_applied}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={6} className="py-4 text-center text-slate-500">
+                          No daily activity tracked yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 

@@ -17,6 +17,21 @@ PROFILE_PATH = ROOT_DIR / "profile.yaml"
 MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
 APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
 INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
+DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
+
+
+def _bump_daily_tracker(field: str, inc: int = 1):
+    today = datetime.now().strftime("%Y-%m-%d")
+    data = {}
+    if DAILY_TRACKER_PATH.exists():
+        try:
+            data = json.loads(DAILY_TRACKER_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            data = {}
+    entry = data.get(today, {"auto_applied": 0, "manual_applied": 0, "manual_queued": 0, "profile_refreshed": 0})
+    entry[field] = entry.get(field, 0) + inc
+    data[today] = entry
+    DAILY_TRACKER_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def _add_applied_job(title: str, company: str, url: str, posted: str, score: int = 5):
@@ -36,6 +51,7 @@ def _add_applied_job(title: str, company: str, url: str, posted: str, score: int
         "date": datetime.now().strftime("%Y-%m-%d"),
     })
     APPLIED_JOBS_PATH.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
+    _bump_daily_tracker("auto_applied", 1)
 
 
 def _score_job(title: str, snippet: str, profile: dict) -> int:
@@ -114,6 +130,7 @@ def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str
         "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     })
     MANUAL_JOBS_PATH.write_text(json.dumps(items[:100], indent=2), encoding="utf-8")
+    _bump_daily_tracker("manual_queued", 1)
 
 
 def load_profile() -> dict:
@@ -297,6 +314,7 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                     page.wait_for_timeout(1500)
                     print("[naukri] Career Profile refreshed & saved.")
 
+            _bump_daily_tracker("profile_refreshed", 1)
             return True
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
@@ -593,6 +611,7 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                     page.wait_for_timeout(1500)
                     print("[naukri] Career Profile refreshed & saved.")
 
+            _bump_daily_tracker("profile_refreshed", 1)
             return True
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
