@@ -21,6 +21,8 @@ INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
 RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 RESUME_META_PATH = ROOT_DIR / "resume_meta.json"
 DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
+JOBPITCH_HISTORY_PATH = ROOT_DIR / "jobpitch_history.json"
+ENV_PATH = ROOT_DIR / ".env"
 
 
 def get_active_resume_path() -> tuple[Path, str]:
@@ -197,12 +199,83 @@ def load_profile() -> dict:
 
 def save_profile(updated: dict) -> dict:
     current = load_profile()
-    for key in ("headline", "target_roles", "skills", "experience_years"):
+    for key in (
+        "headline",
+        "target_roles",
+        "skills",
+        "experience_years",
+        "resume_link",
+        "linkedin_url",
+        "github_url",
+        "portfolio_url",
+        "gemini_api_key",
+    ):
         if key in updated:
             current[key] = updated[key]
     with open(PROFILE_PATH, "w", encoding="utf-8") as f:
         yaml.safe_dump(current, f, sort_keys=False, allow_unicode=True)
     return current
+
+
+def get_gemini_key() -> str:
+    prof = load_profile()
+    if prof.get("gemini_api_key"):
+        return str(prof["gemini_api_key"]).strip()
+    if ENV_PATH.exists():
+        for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("GEMINI_API_KEY="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "image/png") -> dict:
+    import urllib.request
+
+    api_key = get_gemini_key()
+    if not api_key:
+        raise ValueError("Missing GEMINI_API_KEY. Add it in Profile & Resume settings or .env.")
+
+    prof = load_profile()
+    skills = ", ".join((prof.get("skills") or ["React.js", "Next.js", "TypeScript", "Node.js"])[:8])
+    exp = prof.get("experience_years") or 3.5
+    resume_link = prof.get("resume_link") or ""
+
+    prompt = (
+        f"You are JobPitch AI helping a Frontend/React Engineer ({exp} yrs exp, skills: {skills}, "
+        f"resume: {resume_link}). Analyze the job post (text and/or image) and return ONLY valid JSON with keys: "
+        "company, role, recruiter_email, whatsapp_phone, direct_subject, direct_body, "
+        "referral_subject, referral_body, linkedin_dm, whatsapp_msg. Keep pitches concise, high-impact, and human."
+    )
+    parts: list[dict] = [{"text": prompt}]
+    if jd_text.strip():
+        parts.append({"text": f"Job Description:\n{jd_text.strip()}"})
+    if image_b64:
+        parts.append({"inline_data": {"mime_type": image_mime, "data": image_b64}})
+
+    req_body = json.dumps({
+        "contents": [{"parts": parts}],
+        "generationConfig": {"response_mime_type": "application/json"},
+    }).encode("utf-8")
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    req = urllib.request.Request(url, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        res_data = json.loads(resp.read().decode("utf-8"))
+
+    raw_text = res_data["candidates"][0]["content"]["parts"][0]["text"]
+    parsed = json.loads(raw_text)
+
+    history = load_json_list(JOBPITCH_HISTORY_PATH)
+    history.insert(0, {
+        "company": parsed.get("company", ""),
+        "role": parsed.get("role", ""),
+        "recruiter_email": parsed.get("recruiter_email", ""),
+        "whatsapp_phone": parsed.get("whatsapp_phone", ""),
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "result": parsed,
+    })
+    JOBPITCH_HISTORY_PATH.write_text(json.dumps(history[:50], indent=2), encoding="utf-8")
+    return parsed
 
 
 def run_subprocess(cmd: list[str], task_name: str):
@@ -290,6 +363,7 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["hirist_applied_jobs"] = hi_applied
             snapshot["hirist_applied_today"] = sum(1 for j in hi_applied if j.get("date") == today_str)
             snapshot["hirist_daily_tracker"] = load_daily_tracker(HIRIST_TRACKER_PATH)
+            snapshot["jobpitch_history"] = load_json_list(JOBPITCH_HISTORY_PATH)
             snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
             snapshot["learned_answers"] = load_learned_answers()
             snapshot["scheduler"] = scheduler_state
@@ -394,6 +468,26 @@ class Handler(BaseHTTPRequestHandler):
                 cmd.extend(["--work-mode", str(payload["work_mode"])])
             started = run_subprocess(cmd, "LinkedIn Easy Apply")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/jobpitch/analyze":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            try:
+                result = analyze_job_pitch(
+                    payload.get("jd_text", ""),
+                    payload.get("image_base64", ""),
+                    payload.get("image_mime", "image/png"),
+                )
+                self._send_json({"ok": True, "result": result})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+
+        if path == "/api/jobpitch/clear-history":
+            JOBPITCH_HISTORY_PATH.write_text("[]", encoding="utf-8")
+            self._send_json({"ok": True})
             return
 
         if path == "/api/scheduler/toggle":

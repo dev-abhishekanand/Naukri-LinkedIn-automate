@@ -47,16 +47,29 @@ interface StatusData {
   learned_answers?: Record<string, string>;
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   scheduler?: { enabled: boolean; last_slot: string; slots: Array<{ time: string; label: string }> };
+  jobpitch_history?: Array<{
+    company: string;
+    role: string;
+    recruiter_email: string;
+    whatsapp_phone: string;
+    created_at: string;
+    result: any;
+  }>;
   profile: {
     headline?: string;
     target_roles?: string[];
     skills?: string[];
     experience_years?: number;
     preferred_locations?: string[];
+    resume_link?: string;
+    linkedin_url?: string;
+    github_url?: string;
+    portfolio_url?: string;
+    gemini_api_key?: string;
   };
 }
 
-type NavPage = 'overview' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'profile';
+type NavPage = 'overview' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
 type PortalKey = 'naukri' | 'linkedin' | 'instahyre' | 'hirist';
 type WorkspaceTab = 'manual' | 'applied' | 'tracker' | 'logs' | 'inbox';
 
@@ -79,6 +92,24 @@ export default function App() {
   const [exp, setExp] = useState('');
   const [saveMsg, setSaveMsg] = useState('');
   const [resumeMsg, setResumeMsg] = useState('');
+  const [resumeLink, setResumeLink] = useState('');
+  const [linkedinUrl, setLinkedinUrl] = useState('');
+  const [githubUrl, setGithubUrl] = useState('');
+  const [portfolioUrl, setPortfolioUrl] = useState('');
+  const [geminiKey, setGeminiKey] = useState('');
+  const [copiedLink, setCopiedLink] = useState('');
+
+  // JobPitch AI state
+  const [jpTab, setJpTab] = useState<'analyzer' | 'templates' | 'history'>('analyzer');
+  const [jdText, setJdText] = useState('');
+  const [jdImageB64, setJdImageB64] = useState('');
+  const [jdImageMime, setJdImageMime] = useState('image/png');
+  const [jpLoading, setJpLoading] = useState(false);
+  const [jpError, setJpError] = useState('');
+  const [jpResult, setJpResult] = useState<any>(null);
+  const [tplCompany, setTplCompany] = useState('');
+  const [tplRole, setTplRole] = useState('Frontend / React Developer');
+  const [tplRecruiter, setTplRecruiter] = useState('');
 
   // Filters
   const [jobAge, setJobAge] = useState(2);
@@ -104,6 +135,11 @@ export default function App() {
         if (data.profile.preferred_locations?.length) {
           setLocations(data.profile.preferred_locations.join(', '));
         }
+        setResumeLink(data.profile.resume_link || '');
+        setLinkedinUrl(data.profile.linkedin_url || '');
+        setGithubUrl(data.profile.github_url || '');
+        setPortfolioUrl(data.profile.portfolio_url || '');
+        setGeminiKey(data.profile.gemini_api_key || '');
       }
     } catch (e) {
       console.error(e);
@@ -167,6 +203,11 @@ export default function App() {
       target_roles: roles.split(',').map((s) => s.trim()).filter(Boolean),
       skills: skills.split(',').map((s) => s.trim()).filter(Boolean),
       experience_years: parseFloat(exp) || 0,
+      resume_link: resumeLink.trim(),
+      linkedin_url: linkedinUrl.trim(),
+      github_url: githubUrl.trim(),
+      portfolio_url: portfolioUrl.trim(),
+      gemini_api_key: geminiKey.trim(),
     };
     if (headline.trim()) payload.headline = headline.trim();
     await fetch('/api/profile', {
@@ -176,6 +217,49 @@ export default function App() {
     });
     setSaveMsg('Saved!');
     setTimeout(() => setSaveMsg(''), 2500);
+  };
+
+  const copyText = async (label: string, text: string) => {
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    setCopiedLink(label);
+    setTimeout(() => setCopiedLink(''), 1500);
+  };
+
+  const handleJdImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setJdImageMime(file.type || 'image/png');
+    const reader = new FileReader();
+    reader.onload = () => setJdImageB64((reader.result as string).split(',')[1] || '');
+    reader.readAsDataURL(file);
+  };
+
+  const runJobPitchAnalyze = async () => {
+    setJpLoading(true);
+    setJpError('');
+    try {
+      const res = await fetch('/api/jobpitch/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jd_text: jdText, image_base64: jdImageB64, image_mime: jdImageMime }),
+      }).then((r) => r.json());
+      if (!res.ok) setJpError(res.error || 'Analysis failed');
+      else setJpResult(res.result);
+      fetchStatus();
+    } catch (err: any) {
+      setJpError(err?.message || 'Network error');
+    } finally {
+      setJpLoading(false);
+    }
+  };
+
+  const openPitchForJob = (job: JobItem) => {
+    setJdText(`Role: ${job.title}\nCompany: ${job.company}\nLink: ${job.url}`);
+    setTplCompany(job.company);
+    setTplRole(job.title);
+    setJpTab('analyzer');
+    setPage('jobpitch');
   };
 
   const getPortalData = (p: PortalKey) => {
@@ -277,6 +361,19 @@ export default function App() {
             })}
 
             <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+              Outreach
+            </div>
+            <button
+              onClick={() => setPage('jobpitch')}
+              className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
+                page === 'jobpitch' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <span>JobPitch AI</span>
+              <span className="text-[11px] opacity-80">{status?.jobpitch_history?.length ?? 0}</span>
+            </button>
+
+            <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
               Settings
             </div>
             <button
@@ -290,8 +387,25 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="hidden md:block pt-4 border-t border-white/10 text-[11px] text-slate-400 px-2 space-y-1">
-          <div className="flex items-center justify-between">
+        <div className="hidden md:block pt-4 border-t border-white/10 text-[11px] text-slate-400 px-2 space-y-2">
+          <div className="grid grid-cols-2 gap-1">
+            {[
+              { label: 'Resume', val: resumeLink },
+              { label: 'LinkedIn', val: linkedinUrl },
+              { label: 'GitHub', val: githubUrl },
+              { label: 'Website', val: portfolioUrl },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => copyText(item.label, item.val)}
+                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-white/10 text-[10px] text-slate-300 truncate"
+              >
+                {copiedLink === item.label ? 'Copied!' : `Copy ${item.label}`}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between pt-1">
             <span>Status</span>
             <span className={isRunning ? 'text-amber-400 font-medium' : 'text-emerald-400'}>
               {isRunning ? 'Running' : 'Idle'}
@@ -620,12 +734,20 @@ export default function App() {
                                 {job.score ? `${job.score}/5 ★ • ` : ''}{job.posted} • {job.reason}
                               </div>
                             </div>
-                            <button
-                              onClick={() => removeManual(p, job.url)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs shrink-0"
-                            >
-                              Done
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                onClick={() => openPitchForJob(job)}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-xs"
+                              >
+                                Pitch →
+                              </button>
+                              <button
+                                onClick={() => removeManual(p, job.url)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs"
+                              >
+                                Done
+                              </button>
+                            </div>
                           </div>
                         ))
                       ) : (
@@ -732,6 +854,229 @@ export default function App() {
           );
         })()}
 
+        {/* JOBPITCH AI PAGE */}
+        {page === 'jobpitch' && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h1 className="text-xl font-semibold">JobPitch AI — Outreach & JD Analyzer</h1>
+                <p className="text-xs text-slate-400">
+                  Paste a JD or upload a job screenshot to extract recruiter contacts and generate tailored pitches.
+                </p>
+              </div>
+              <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
+                {(['analyzer', 'templates', 'history'] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setJpTab(t)}
+                    className={`px-3 py-1.5 rounded-lg capitalize font-medium ${
+                      jpTab === t ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {jpTab === 'analyzer' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-200">Job Description / Screenshot</span>
+                    <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10">
+                      {jdImageB64 ? 'Screenshot Ready ✓' : 'Upload Screenshot'}
+                      <input type="file" accept="image/*" onChange={handleJdImage} className="hidden" />
+                    </label>
+                  </div>
+                  <textarea
+                    value={jdText}
+                    onChange={(e) => setJdText(e.target.value)}
+                    rows={8}
+                    placeholder="Paste job description, recruiter post, or email here..."
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg p-3 text-xs"
+                  />
+                  {jpError && <div className="text-xs text-rose-400">{jpError}</div>}
+                  <div className="flex gap-2">
+                    <button
+                      disabled={jpLoading || (!jdText.trim() && !jdImageB64)}
+                      onClick={runJobPitchAnalyze}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold disabled:opacity-50"
+                    >
+                      {jpLoading ? 'Analyzing with Gemini...' : 'Analyze & Generate Pitches'}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setJdText('');
+                        setJdImageB64('');
+                        setJpResult(null);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+                  <div className="text-xs font-semibold text-slate-200">Generated Outreach Pitches</div>
+                  {jpResult ? (
+                    <div className="space-y-3 text-xs max-h-[420px] overflow-y-auto pr-1">
+                      <div className="grid grid-cols-2 gap-2 bg-slate-950 p-2.5 rounded-lg border border-white/5">
+                        <div><span className="text-slate-400">Company:</span> {jpResult.company || '-'}</div>
+                        <div><span className="text-slate-400">Role:</span> {jpResult.role || '-'}</div>
+                        <div><span className="text-slate-400">Email:</span> {jpResult.recruiter_email || '-'}</div>
+                        <div><span className="text-slate-400">WhatsApp:</span> {jpResult.whatsapp_phone || '-'}</div>
+                      </div>
+
+                      <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                        <div className="flex items-center justify-between font-semibold text-indigo-300">
+                          <span>Direct Email</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              onClick={() => copyText('Direct Email', `Subject: ${jpResult.direct_subject}\n\n${jpResult.direct_body}`)}
+                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                            >
+                              Copy
+                            </button>
+                            <a
+                              href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(jpResult.recruiter_email || '')}&su=${encodeURIComponent(jpResult.direct_subject || '')}&body=${encodeURIComponent(jpResult.direct_body || '')}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white"
+                            >
+                              Open Gmail ↗
+                            </a>
+                          </div>
+                        </div>
+                        <div className="text-slate-300 font-medium">Subject: {jpResult.direct_subject}</div>
+                        <div className="text-slate-400 whitespace-pre-wrap">{jpResult.direct_body}</div>
+                      </div>
+
+                      <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                        <div className="flex items-center justify-between font-semibold text-sky-300">
+                          <span>LinkedIn DM</span>
+                          <button
+                            onClick={() => copyText('LinkedIn DM', jpResult.linkedin_dm || '')}
+                            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                        <div className="text-slate-400 whitespace-pre-wrap">{jpResult.linkedin_dm}</div>
+                      </div>
+
+                      <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                        <div className="flex items-center justify-between font-semibold text-emerald-300">
+                          <span>WhatsApp Pitch</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              onClick={() => copyText('WhatsApp', jpResult.whatsapp_msg || '')}
+                              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                            >
+                              Copy
+                            </button>
+                            <a
+                              href={`https://wa.me/${(jpResult.whatsapp_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(jpResult.whatsapp_msg || '')}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white"
+                            >
+                              WhatsApp ↗
+                            </a>
+                          </div>
+                        </div>
+                        <div className="text-slate-400 whitespace-pre-wrap">{jpResult.whatsapp_msg}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-slate-500 py-16 text-center">
+                      Paste a JD or upload a screenshot and click Analyze.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {jpTab === 'templates' && (
+              <div className="bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <input
+                    value={tplCompany}
+                    onChange={(e) => setTplCompany(e.target.value)}
+                    placeholder="Company Name"
+                    className="bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                  <input
+                    value={tplRole}
+                    onChange={(e) => setTplRole(e.target.value)}
+                    placeholder="Role Title"
+                    className="bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                  <input
+                    value={tplRecruiter}
+                    onChange={(e) => setTplRecruiter(e.target.value)}
+                    placeholder="Recruiter / Contact Name"
+                    className="bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                {(() => {
+                  const hi = tplRecruiter ? `Hi ${tplRecruiter}` : 'Hi';
+                  const comp = tplCompany || 'your team';
+                  const dm = `${hi}, I noticed ${comp} is hiring for ${tplRole}. With ${exp || '3.5'}+ years in React.js, Next.js & TypeScript, I'd love to be considered.\nResume: ${resumeLink || '[Add Resume Link]'}`;
+                  return (
+                    <div className="bg-slate-950 border border-white/10 rounded-lg p-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between font-semibold text-indigo-300">
+                        <span>Quick LinkedIn DM / WhatsApp Template</span>
+                        <button onClick={() => copyText('Template', dm)} className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">
+                          Copy
+                        </button>
+                      </div>
+                      <pre className="text-slate-300 whitespace-pre-wrap font-sans">{dm}</pre>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {jpTab === 'history' && (
+              <div className="bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">Outreach History ({status?.jobpitch_history?.length ?? 0})</span>
+                  <button
+                    onClick={() => post('/api/jobpitch/clear-history')}
+                    className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs"
+                  >
+                    Clear History
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {status?.jobpitch_history?.length ? (
+                    status.jobpitch_history.map((item, i) => (
+                      <div
+                        key={i}
+                        onClick={() => {
+                          setJpResult(item.result);
+                          setJpTab('analyzer');
+                        }}
+                        className="p-3 rounded-lg bg-slate-950 border border-white/5 hover:border-indigo-500/40 cursor-pointer flex justify-between text-xs"
+                      >
+                        <div>
+                          <div className="font-semibold text-indigo-300">{item.company || 'Company'} — {item.role || 'Role'}</div>
+                          <div className="text-[11px] text-slate-400">{item.recruiter_email || item.whatsapp_phone || 'No contact extracted'}</div>
+                        </div>
+                        <span className="text-[11px] text-slate-500">{item.created_at}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500 py-6 text-center">No pitches generated yet.</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* PROFILE & RESUME SETTINGS PAGE */}
         {page === 'profile' && (
           <div className="space-y-6 max-w-3xl">
@@ -797,6 +1142,48 @@ export default function App() {
                   <input
                     value={skills}
                     onChange={(e) => setSkills(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Resume Drive/Public Link</label>
+                  <input
+                    value={resumeLink}
+                    onChange={(e) => setResumeLink(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">LinkedIn URL</label>
+                  <input
+                    value={linkedinUrl}
+                    onChange={(e) => setLinkedinUrl(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">GitHub URL</label>
+                  <input
+                    value={githubUrl}
+                    onChange={(e) => setGithubUrl(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Portfolio / Website URL</label>
+                  <input
+                    value={portfolioUrl}
+                    onChange={(e) => setPortfolioUrl(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-slate-400 mb-1">Gemini API Key (for JobPitch AI)</label>
+                  <input
+                    type="password"
+                    value={geminiKey}
+                    onChange={(e) => setGeminiKey(e.target.value)}
+                    placeholder="AIza..."
                     className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
                   />
                 </div>
