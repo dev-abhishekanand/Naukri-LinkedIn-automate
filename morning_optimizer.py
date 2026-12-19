@@ -226,14 +226,23 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                 page.wait_for_timeout(500)
                 about_edit.click()
                 page.wait_for_timeout(1500)
-                about_box = page.locator("textarea").first
+                about_box = page.locator("dialog textarea, textarea").first
                 if about_box.count() > 0:
                     about_box.fill(build_optimized_summary(profile))
-                    about_save = page.locator("button:has-text('Save'):visible").first
+                    about_save = page.locator("dialog button:has-text('Save'), button:has-text('Save'):visible").first
                     if about_save.count() > 0:
                         about_save.click()
                         page.wait_for_timeout(2000)
                         print("[linkedin] About section optimized & saved.")
+                if page.locator("dialog[open]").count() > 0:
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(500)
+
+            # 3. Refresh Skills section
+            base_url = page.url.split("?")[0].split("/edit/")[0].rstrip("/")
+            page.goto(f"{base_url}/details/skills/", wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_timeout(2000)
+            print("[linkedin] Skills section checked/refreshed.")
 
             # 4. Optimize & Save Key Skills
             skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
