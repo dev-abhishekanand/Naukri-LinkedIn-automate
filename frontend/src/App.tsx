@@ -52,6 +52,8 @@ interface StatusData {
     role: string;
     recruiter_email: string;
     whatsapp_phone: string;
+    ats_score?: number;
+    stage?: string;
     created_at: string;
     result: any;
   }>;
@@ -735,6 +737,14 @@ export default function App() {
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
+                              <a
+                                href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`Talent Acquisition ${job.company}`)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2.5 py-1 rounded-lg bg-blue-600/20 hover:bg-blue-600/40 text-blue-300 border border-blue-500/30 text-xs"
+                              >
+                                Recruiter ↗
+                              </a>
                               <button
                                 onClick={() => openPitchForJob(job)}
                                 className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-xs"
@@ -926,8 +936,44 @@ export default function App() {
                         <div><span className="text-slate-400">Company:</span> {jpResult.company || '-'}</div>
                         <div><span className="text-slate-400">Role:</span> {jpResult.role || '-'}</div>
                         <div><span className="text-slate-400">Email:</span> {jpResult.recruiter_email || '-'}</div>
-                        <div><span className="text-slate-400">WhatsApp:</span> {jpResult.whatsapp_phone || '-'}</div>
+                        <div className="flex items-center justify-between">
+                          <span><span className="text-slate-400">ATS:</span> <strong className="text-emerald-400">{jpResult.ats_score ?? 0}%</strong></span>
+                          {jpResult.company && (
+                            <a
+                              href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`Talent Acquisition ${jpResult.company}`)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-blue-400 hover:underline"
+                            >
+                              Find Recruiter ↗
+                            </a>
+                          )}
+                        </div>
                       </div>
+
+                      {((jpResult.matched_keywords?.length ?? 0) > 0 || (jpResult.missing_keywords?.length ?? 0) > 0) && (
+                        <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-2">
+                          <div className="font-semibold text-slate-300">ATS Resume Gap Check</div>
+                          {jpResult.matched_keywords?.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {jpResult.matched_keywords.map((k: string) => (
+                                <span key={k} className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px]">
+                                  ✓ {k}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {jpResult.missing_keywords?.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {jpResult.missing_keywords.map((k: string) => (
+                                <span key={k} className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px]">
+                                  Missing: {k}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
                         <div className="flex items-center justify-between font-semibold text-indigo-300">
@@ -988,6 +1034,43 @@ export default function App() {
                         </div>
                         <div className="text-slate-400 whitespace-pre-wrap">{jpResult.whatsapp_msg}</div>
                       </div>
+
+                      {jpResult.followup_body && (
+                        <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                          <div className="flex items-center justify-between font-semibold text-amber-300">
+                            <span>3-Day Follow-Up Email</span>
+                            <div className="flex gap-1.5">
+                              <button
+                                onClick={() => copyText('Follow-Up', `Subject: ${jpResult.followup_subject}\n\n${jpResult.followup_body}`)}
+                                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                              >
+                                Copy
+                              </button>
+                              <a
+                                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(jpResult.recruiter_email || '')}&su=${encodeURIComponent(jpResult.followup_subject || '')}&body=${encodeURIComponent(jpResult.followup_body || '')}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white"
+                              >
+                                Open Gmail ↗
+                              </a>
+                            </div>
+                          </div>
+                          <div className="text-slate-400 whitespace-pre-wrap">{jpResult.followup_body}</div>
+                        </div>
+                      )}
+
+                      {jpResult.interview_prep?.length > 0 && (
+                        <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-2">
+                          <div className="font-semibold text-purple-300">Interview Prep (Tailored to JD)</div>
+                          {jpResult.interview_prep.map((q: any, idx: number) => (
+                            <div key={idx} className="border-t border-white/5 pt-1.5">
+                              <div className="text-slate-200 font-medium">{idx + 1}. {q.question}</div>
+                              <div className="text-slate-400 text-[11px]">{q.tip}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-xs text-slate-500 py-16 text-center">
@@ -1055,17 +1138,33 @@ export default function App() {
                     status.jobpitch_history.map((item, i) => (
                       <div
                         key={i}
-                        onClick={() => {
-                          setJpResult(item.result);
-                          setJpTab('analyzer');
-                        }}
-                        className="p-3 rounded-lg bg-slate-950 border border-white/5 hover:border-indigo-500/40 cursor-pointer flex justify-between text-xs"
+                        className="p-3 rounded-lg bg-slate-950 border border-white/5 flex items-center justify-between gap-3 text-xs"
                       >
-                        <div>
-                          <div className="font-semibold text-indigo-300">{item.company || 'Company'} — {item.role || 'Role'}</div>
-                          <div className="text-[11px] text-slate-400">{item.recruiter_email || item.whatsapp_phone || 'No contact extracted'}</div>
+                        <div
+                          onClick={() => {
+                            setJpResult(item.result);
+                            setJpTab('analyzer');
+                          }}
+                          className="cursor-pointer min-w-0 flex-1"
+                        >
+                          <div className="font-semibold text-indigo-300 hover:underline truncate">
+                            {item.company || 'Company'} — {item.role || 'Role'}
+                            {item.ats_score ? ` (${item.ats_score}% ATS)` : ''}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {item.recruiter_email || item.whatsapp_phone || 'No contact'} • {item.created_at}
+                          </div>
                         </div>
-                        <span className="text-[11px] text-slate-500">{item.created_at}</span>
+                        <select
+                          value={item.stage || 'Sent'}
+                          onChange={(e) => post('/api/jobpitch/stage', { index: i, stage: e.target.value })}
+                          className="bg-slate-900 border border-white/10 rounded-lg px-2 py-1 text-[11px]"
+                        >
+                          <option value="Sent">Sent</option>
+                          <option value="Followed Up">Followed Up</option>
+                          <option value="Replied">Replied</option>
+                          <option value="Interview">Interview</option>
+                        </select>
                       </div>
                     ))
                   ) : (

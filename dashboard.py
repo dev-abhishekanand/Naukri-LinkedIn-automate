@@ -228,6 +228,18 @@ def get_gemini_key() -> str:
     return ""
 
 
+def extract_resume_text() -> str:
+    res_path, _ = get_active_resume_path()
+    if not res_path.exists():
+        return ""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(res_path))
+        return "\n".join((page.extract_text() or "") for page in reader.pages)[:6000]
+    except Exception:
+        return ""
+
+
 def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "image/png") -> dict:
     import urllib.request
 
@@ -239,14 +251,21 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
     skills = ", ".join((prof.get("skills") or ["React.js", "Next.js", "TypeScript", "Node.js"])[:8])
     exp = prof.get("experience_years") or 3.5
     resume_link = prof.get("resume_link") or ""
+    resume_text = extract_resume_text()
 
     prompt = (
         f"You are JobPitch AI helping a Frontend/React Engineer ({exp} yrs exp, skills: {skills}, "
-        f"resume: {resume_link}). Analyze the job post (text and/or image) and return ONLY valid JSON with keys: "
-        "company, role, recruiter_email, whatsapp_phone, direct_subject, direct_body, "
-        "referral_subject, referral_body, linkedin_dm, whatsapp_msg. Keep pitches concise, high-impact, and human."
+        f"resume: {resume_link}). Analyze the job post (text and/or image) against the candidate's resume below "
+        "and return ONLY valid JSON with keys: "
+        "company, role, recruiter_email, whatsapp_phone, ats_score (0-100 integer), "
+        "matched_keywords (array of strings), missing_keywords (array of strings), "
+        "direct_subject, direct_body, referral_subject, referral_body, linkedin_dm, whatsapp_msg, "
+        "followup_subject, followup_body, interview_prep (array of 5 concise {question, tip} objects). "
+        "Keep pitches concise, high-impact, and human."
     )
     parts: list[dict] = [{"text": prompt}]
+    if resume_text:
+        parts.append({"text": f"Candidate Resume Text:\n{resume_text}"})
     if jd_text.strip():
         parts.append({"text": f"Job Description:\n{jd_text.strip()}"})
     if image_b64:
@@ -267,10 +286,13 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
 
     history = load_json_list(JOBPITCH_HISTORY_PATH)
     history.insert(0, {
+        "id": str(int(datetime.now().timestamp() * 1000)),
         "company": parsed.get("company", ""),
         "role": parsed.get("role", ""),
         "recruiter_email": parsed.get("recruiter_email", ""),
         "whatsapp_phone": parsed.get("whatsapp_phone", ""),
+        "ats_score": parsed.get("ats_score", 0),
+        "stage": "Sent",
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "result": parsed,
     })
@@ -487,6 +509,19 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/jobpitch/clear-history":
             JOBPITCH_HISTORY_PATH.write_text("[]", encoding="utf-8")
+            self._send_json({"ok": True})
+            return
+
+        if path == "/api/jobpitch/stage":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            idx = payload.get("index")
+            stage = payload.get("stage", "Sent")
+            history = load_json_list(JOBPITCH_HISTORY_PATH)
+            if isinstance(idx, int) and 0 <= idx < len(history):
+                history[idx]["stage"] = stage
+                JOBPITCH_HISTORY_PATH.write_text(json.dumps(history, indent=2), encoding="utf-8")
             self._send_json({"ok": True})
             return
 
