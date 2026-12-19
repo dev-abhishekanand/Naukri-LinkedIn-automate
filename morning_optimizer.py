@@ -521,15 +521,18 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
-                        if applied_count >= max_apply:
+                        if applied_count >= max_apply or time.time() >= deadline:
                             break
-                        lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
-                        title = lines[0] if lines else "LinkedIn Job"
-                        company = lines[1] if len(lines) > 1 else "Company"
+                        try:
+                            lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                            title = lines[0] if lines else "LinkedIn Job"
+                            company = lines[1] if len(lines) > 1 else "Company"
 
-                        card.scroll_into_view_if_needed()
-                        card.click()
-                        page.wait_for_timeout(1500)
+                            card.scroll_into_view_if_needed()
+                            card.click()
+                            page.wait_for_timeout(1500)
+                        except Exception:
+                            continue
 
                         m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
                         job_id = m.group(1) if m else ""
@@ -818,15 +821,18 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
-                        if applied_count >= max_apply:
+                        if applied_count >= max_apply or time.time() >= deadline:
                             break
-                        lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
-                        title = lines[0] if lines else "LinkedIn Job"
-                        company = lines[1] if len(lines) > 1 else "Company"
+                        try:
+                            lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                            title = lines[0] if lines else "LinkedIn Job"
+                            company = lines[1] if len(lines) > 1 else "Company"
 
-                        card.scroll_into_view_if_needed()
-                        card.click()
-                        page.wait_for_timeout(1500)
+                            card.scroll_into_view_if_needed()
+                            card.click()
+                            page.wait_for_timeout(1500)
+                        except Exception:
+                            continue
 
                         m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
                         job_id = m.group(1) if m else ""
@@ -1121,15 +1127,18 @@ def auto_apply_linkedin(
                     print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
 
                     for card in cards:
-                        if applied_count >= max_apply:
+                        if applied_count >= max_apply or time.time() >= deadline:
                             break
-                        lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
-                        title = lines[0] if lines else "LinkedIn Job"
-                        company = lines[1] if len(lines) > 1 else "Company"
+                        try:
+                            lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                            title = lines[0] if lines else "LinkedIn Job"
+                            company = lines[1] if len(lines) > 1 else "Company"
 
-                        card.scroll_into_view_if_needed()
-                        card.click()
-                        page.wait_for_timeout(1500)
+                            card.scroll_into_view_if_needed()
+                            card.click()
+                            page.wait_for_timeout(1500)
+                        except Exception:
+                            continue
 
                         m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
                         job_id = m.group(1) if m else ""
