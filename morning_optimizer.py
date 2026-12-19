@@ -146,16 +146,22 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                     page.wait_for_timeout(1500)
                     print("[naukri] Profile Summary optimized & saved.")
 
-            # 4. Optimize & Save Key Skills
+            # 4. Optimize & Save Key Skills (add high-demand skill if missing)
             skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
             if skills_edit.count() > 0:
                 skills_edit.click()
                 page.wait_for_timeout(1200)
+                skill_input = page.locator("#keySkillSugg, input[placeholder*='Add skills']").first
+                if skill_input.count() > 0:
+                    skill_input.fill("Zustand")
+                    page.wait_for_timeout(600)
+                    skill_input.press("Enter")
+                    page.wait_for_timeout(600)
                 skills_save = page.locator("button:has-text('Save'):visible").first
                 if skills_save.count() > 0:
                     skills_save.click()
                     page.wait_for_timeout(1500)
-                    print("[naukri] Key Skills refreshed & saved.")
+                    print("[naukri] Key Skills updated (added Zustand) & saved.")
 
             # 5. Refresh & Save IT Skills
             it_edit = page.locator("#lazyITSkills .edit, div:has-text('IT skills') .edit").first
@@ -246,22 +252,40 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                     page.keyboard.press("Escape")
                     page.wait_for_timeout(500)
 
-            # 3. Refresh Skills section
+            # 3. Add/Refresh Skills section
             base_url = page.url.split("?")[0].split("/edit/")[0].rstrip("/")
             page.goto(f"{base_url}/details/skills/", wait_until="domcontentloaded", timeout=20000)
             page.wait_for_timeout(2000)
-            print("[linkedin] Skills section checked/refreshed.")
+            add_skill = page.locator("a[href*='add-skill'], button[aria-label*='Add skill']").first
+            if add_skill.count() > 0:
+                add_skill.click()
+                page.wait_for_timeout(1200)
+                sk_input = page.locator("dialog input, input[placeholder*='Skill']").first
+                if sk_input.count() > 0:
+                    sk_input.fill("Core Web Vitals")
+                    page.wait_for_timeout(600)
+                    sk_save = page.locator("dialog button:has-text('Save'), button:has-text('Save'):visible").first
+                    if sk_save.count() > 0:
+                        sk_save.click()
+                        page.wait_for_timeout(1500)
+                        print("[linkedin] Skills updated (added Core Web Vitals) & saved.")
 
-            # 4. Optimize & Save Key Skills
+            # 4. Optimize & Save Key Skills (add high-demand skill if missing)
             skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
             if skills_edit.count() > 0:
                 skills_edit.click()
                 page.wait_for_timeout(1200)
+                skill_input = page.locator("#keySkillSugg, input[placeholder*='Add skills']").first
+                if skill_input.count() > 0:
+                    skill_input.fill("Zustand")
+                    page.wait_for_timeout(600)
+                    skill_input.press("Enter")
+                    page.wait_for_timeout(600)
                 skills_save = page.locator("button:has-text('Save'):visible").first
                 if skills_save.count() > 0:
                     skills_save.click()
                     page.wait_for_timeout(1500)
-                    print("[naukri] Key Skills refreshed & saved.")
+                    print("[naukri] Key Skills updated (added Zustand) & saved.")
 
             # 5. Refresh & Save IT Skills
             it_edit = page.locator("#lazyITSkills .edit, div:has-text('IT skills') .edit").first
