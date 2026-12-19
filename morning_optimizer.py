@@ -25,12 +25,24 @@ def load_profile() -> dict:
 def build_optimized_headline(profile: dict, max_len: int = 220) -> str:
     if profile.get("headline"):
         return str(profile["headline"])[:max_len]
-    roles = profile.get("target_roles") or ["Software Engineer", "Full Stack Developer"]
-    skills = profile.get("skills") or ["TypeScript", "React", "Node.js", "Python"]
+    roles = profile.get("target_roles") or ["React.js Developer", "Frontend Engineer", "Next.js Developer"]
+    skills = profile.get("skills") or [
+        "React.js", "Next.js", "TypeScript", "JavaScript (ES6+)", "Redux", "Tailwind CSS", "Node.js", "REST APIs"
+    ]
     exp = profile.get("experience_years")
-    exp_part = f"{exp}+ Yrs Exp | " if exp else ""
-    text = f"{exp_part}{' | '.join(roles[:2])} | {', '.join(skills[:5])}"
+    exp_part = f"{exp}+ Yrs | " if exp else ""
+    text = f"{exp_part}{' | '.join(roles[:2])} | {' • '.join(skills[:7])}"
     return text[:max_len]
+
+
+def build_optimized_summary(profile: dict) -> str:
+    roles = ", ".join((profile.get("target_roles") or ["React.js Developer", "Frontend Engineer", "Next.js Developer"])[:3])
+    return (
+        f"Results-driven {roles} specializing in building scalable, high-performance web applications. "
+        "Core stack: React.js, Next.js, TypeScript, JavaScript (ES6+), Redux, Zustand, Tailwind CSS, HTML5, CSS3, "
+        "RESTful APIs, GraphQL, Node.js, and Git. Proven focus on Core Web Vitals, bundle optimization, "
+        "responsive UI/UX, and clean component architecture."
+    )
 
 
 def make_dated_resume() -> Path:
@@ -116,6 +128,20 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
             else:
                 print("[naukri] WARNING: Headline edit button not found.")
 
+            # 3. Optimize & Save Profile Summary
+            sum_edit = page.locator(".profileSummary .edit, #lazyProfileSummary .edit").first
+            if sum_edit.count() > 0:
+                sum_edit.click()
+                page.wait_for_timeout(1200)
+                sum_box = page.locator("#profileSummaryTxt, textarea").first
+                if sum_box.count() > 0:
+                    sum_box.fill(build_optimized_summary(profile))
+                sum_save = page.locator("button:has-text('Save'):visible").first
+                if sum_save.count() > 0:
+                    sum_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] Profile Summary optimized & saved.")
+
             return True
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
@@ -154,10 +180,22 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                     save_btn.click()
                     page.wait_for_timeout(2000)
                     print("[linkedin] Headline saved & profile refreshed.")
-                    return True
 
-            print("[linkedin] WARNING: Edit intro button not found.")
-            return False
+            # 2. Optimize & Save About section
+            about_edit = page.locator("section:has(#about) button[aria-label*='Edit'], a[href*='edit/about']").first
+            if about_edit.count() > 0:
+                about_edit.click()
+                page.wait_for_timeout(1500)
+                about_box = page.locator("textarea[id*='summary'], textarea").first
+                if about_box.count() > 0:
+                    about_box.fill(build_optimized_summary(profile))
+                about_save = page.locator("button:has-text('Save'):visible").first
+                if about_save.count() > 0:
+                    about_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[linkedin] About section optimized & saved.")
+
+            return True
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
             page.screenshot(path=str(SCREENSHOTS_DIR / "linkedin_error.png"))
