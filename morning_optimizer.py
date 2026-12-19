@@ -287,11 +287,21 @@ def build_optimized_summary(profile: dict) -> str:
 
 
 def make_dated_resume() -> Path:
-    if not RESUME_SRC.exists():
-        raise FileNotFoundError(f"Resume not found: {RESUME_SRC}")
+    src = RESUME_SRC
+    meta_path = ROOT_DIR / "resume_meta.json"
+    if meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            cand = ROOT_DIR / (meta.get("filename") or "")
+            if cand.is_file():
+                src = cand
+        except Exception:
+            pass
+    if not src.exists():
+        raise FileNotFoundError(f"Resume not found: {src}")
     date_tag = datetime.now().strftime("%d_%B_%Y")
     dated_path = ROOT_DIR / f"Abhishek_Anand_{date_tag}.pdf"
-    shutil.copy2(RESUME_SRC, dated_path)
+    shutil.copy2(src, dated_path)
     return dated_path
 
 

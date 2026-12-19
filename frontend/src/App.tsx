@@ -154,9 +154,9 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = async () => {
       const b64 = (reader.result as string).split(',')[1];
-      await post('/api/naukri/resume', { content_base64: b64 });
-      setResumeMsg('Base resume updated!');
-      setTimeout(() => setResumeMsg(''), 2500);
+      await post('/api/naukri/resume', { filename: file.name, content_base64: b64 });
+      setResumeMsg(`Updated to ${file.name}!`);
+      setTimeout(() => setResumeMsg(''), 3000);
     };
     reader.readAsDataURL(file);
   };

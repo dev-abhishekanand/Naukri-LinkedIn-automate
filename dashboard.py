@@ -19,7 +19,21 @@ MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
 APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
 INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
 RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
+RESUME_META_PATH = ROOT_DIR / "resume_meta.json"
 DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
+
+
+def get_active_resume_path() -> tuple[Path, str]:
+    if RESUME_META_PATH.exists():
+        try:
+            meta = json.loads(RESUME_META_PATH.read_text(encoding="utf-8"))
+            name = meta.get("filename") or RESUME_PATH.name
+            p = ROOT_DIR / name
+            if p.exists():
+                return p, name
+        except Exception:
+            pass
+    return RESUME_PATH, RESUME_PATH.name
 
 LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
 LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
@@ -279,11 +293,12 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
             snapshot["learned_answers"] = load_learned_answers()
             snapshot["scheduler"] = scheduler_state
+            active_res, active_name = get_active_resume_path()
             snapshot["resume_info"] = {
-                "filename": RESUME_PATH.name,
-                "exists": RESUME_PATH.exists(),
-                "size_kb": round(RESUME_PATH.stat().st_size / 1024, 1) if RESUME_PATH.exists() else 0,
-                "updated_at": datetime.fromtimestamp(RESUME_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S") if RESUME_PATH.exists() else None,
+                "filename": active_name,
+                "exists": active_res.exists(),
+                "size_kb": round(active_res.stat().st_size / 1024, 1) if active_res.exists() else 0,
+                "updated_at": datetime.fromtimestamp(active_res.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S") if active_res.exists() else None,
             }
             self._send_json(snapshot)
             return
@@ -422,12 +437,19 @@ class Handler(BaseHTTPRequestHandler):
             if not b64:
                 self._send_json({"error": "Missing file content"}, 400)
                 return
-            RESUME_PATH.write_bytes(base64.b64decode(b64))
+            up_name = Path(payload.get("filename") or RESUME_PATH.name).name
+            if not up_name.lower().endswith(".pdf"):
+                up_name = RESUME_PATH.name
+            raw_bytes = base64.b64decode(b64)
+            target_path = ROOT_DIR / up_name
+            target_path.write_bytes(raw_bytes)
+            RESUME_PATH.write_bytes(raw_bytes)
+            RESUME_META_PATH.write_text(json.dumps({"filename": up_name}, indent=2), encoding="utf-8")
             self._send_json({
                 "ok": True,
-                "filename": RESUME_PATH.name,
-                "size_kb": round(RESUME_PATH.stat().st_size / 1024, 1),
-                "updated_at": datetime.fromtimestamp(RESUME_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                "filename": up_name,
+                "size_kb": round(target_path.stat().st_size / 1024, 1),
+                "updated_at": datetime.fromtimestamp(target_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
             })
             return
 
