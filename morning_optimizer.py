@@ -1272,8 +1272,10 @@ def auto_apply_instahyre(
                 try:
                     txt = card.inner_text().strip()
                     lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
-                    title = lines[0] if lines else "Instahyre Role"
-                    company = lines[1] if len(lines) > 1 else "Company"
+                    first_line = lines[0] if lines else "Instahyre Role"
+                    parts = [p.strip() for p in first_line.split(" - ", 1)]
+                    company = parts[0] if len(parts) > 1 else (lines[1] if len(lines) > 1 else "Company")
+                    title = parts[1] if len(parts) > 1 else first_line
                     link_el = card.locator("a").first
                     href = link_el.get_attribute("href") if link_el.count() > 0 else page.url
                     if href and href.startswith("/"):
@@ -1290,15 +1292,24 @@ def auto_apply_instahyre(
                         _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
                         continue
 
-                    apply_btn = card.locator("button:has-text('Apply'), a:has-text('Apply')").first
+                    view_btn = card.locator("button:has-text('View'), a:has-text('View')").first
+                    if view_btn.count() > 0:
+                        view_btn.click()
+                        page.wait_for_timeout(1500)
+
+                    apply_btn = page.locator("button:has-text('Apply'):visible, a:has-text('Apply'):visible").first
                     if apply_btn.count() > 0:
                         apply_btn.click()
-                        page.wait_for_timeout(1200)
+                        page.wait_for_timeout(1500)
                         applied_count += 1
                         _add_applied_job(title, company, href, f"<={max_age_days}d", score, INSTAHYRE_APPLIED_PATH, INSTAHYRE_TRACKER_PATH)
                         print(f"[instahyre-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title} ({company})")
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(500)
                     else:
                         _add_manual_job(title, company, href, f"<={max_age_days}d", "Manual apply required", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
+                        page.keyboard.press("Escape")
+                        page.wait_for_timeout(400)
                 except Exception:
                     continue
 
