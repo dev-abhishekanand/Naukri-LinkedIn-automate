@@ -93,3 +93,7 @@ web/dist/
 !frontend/public/*.png
 
 
+
+# Playwright sessions & debug screenshots
+sessions/
+screenshots/

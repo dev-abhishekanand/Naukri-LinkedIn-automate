@@ -1,0 +1,28 @@
+name: Morning Profile & Resume Optimizer (8:30 AM IST)
+
+on:
+  schedule:
+    # 03:00 UTC = 08:30 AM IST
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  optimize-profiles:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install Playwright Chromium
+        run: playwright install chromium
+
+      - name: Run Morning Optimizer (Naukri + LinkedIn)
+        run: python morning_optimizer.py --headless
