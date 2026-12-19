@@ -142,6 +142,17 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                     page.wait_for_timeout(1500)
                     print("[naukri] Profile Summary optimized & saved.")
 
+            # 4. Optimize & Save Key Skills
+            skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
+            if skills_edit.count() > 0:
+                skills_edit.click()
+                page.wait_for_timeout(1200)
+                skills_save = page.locator("button:has-text('Save'):visible").first
+                if skills_save.count() > 0:
+                    skills_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] Key Skills refreshed & saved.")
+
             return True
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
@@ -175,24 +186,39 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                 if headline_input.count() > 0:
                     optimized = build_optimized_headline(profile, max_len=220)
                     headline_input.fill(optimized)
-                save_btn = page.locator("button:has-text('Save')").first
+                save_btn = page.locator("dialog button:has-text('Save'), button:has-text('Save'):visible").first
                 if save_btn.count() > 0:
                     save_btn.click()
                     page.wait_for_timeout(2000)
                     print("[linkedin] Headline saved & profile refreshed.")
+                if page.locator("dialog[open]").count() > 0:
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(800)
 
-            # 2. Optimize & Save About section via resolved profile URL
-            about_url = page.url.split("?")[0].rstrip("/") + "/edit/about/"
-            page.goto(about_url, wait_until="domcontentloaded", timeout=20000)
-            page.wait_for_timeout(2000)
-            about_box = page.locator("textarea").first
-            if about_box.count() > 0:
-                about_box.fill(build_optimized_summary(profile))
-                about_save = page.locator("button:has-text('Save'):visible").first
-                if about_save.count() > 0:
-                    about_save.click()
-                    page.wait_for_timeout(2000)
-                    print("[linkedin] About section optimized & saved.")
+            # 2. Optimize & Save About section on profile page
+            about_edit = page.locator("button[aria-label='Edit about'], a[href*='edit/forms/summary']").first
+            if about_edit.count() > 0:
+                about_edit.click()
+                page.wait_for_timeout(1500)
+                about_box = page.locator("textarea").first
+                if about_box.count() > 0:
+                    about_box.fill(build_optimized_summary(profile))
+                    about_save = page.locator("button:has-text('Save'):visible").first
+                    if about_save.count() > 0:
+                        about_save.click()
+                        page.wait_for_timeout(2000)
+                        print("[linkedin] About section optimized & saved.")
+
+            # 4. Optimize & Save Key Skills
+            skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
+            if skills_edit.count() > 0:
+                skills_edit.click()
+                page.wait_for_timeout(1200)
+                skills_save = page.locator("button:has-text('Save'):visible").first
+                if skills_save.count() > 0:
+                    skills_save.click()
+                    page.wait_for_timeout(1500)
+                    print("[naukri] Key Skills refreshed & saved.")
 
             return True
         except Exception as exc:
