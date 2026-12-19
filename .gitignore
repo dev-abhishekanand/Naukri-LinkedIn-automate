@@ -97,3 +97,4 @@ web/dist/
 # Playwright sessions & debug screenshots
 sessions/
 screenshots/
+frontend/dist/

@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import subprocess
 import sys
 import threading
@@ -11,7 +12,7 @@ import yaml
 
 ROOT_DIR = Path(__file__).resolve().parent
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
-DASHBOARD_HTML = ROOT_DIR / "dashboard.html"
+DIST_DIR = ROOT_DIR / "frontend" / "dist"
 SESSIONS_DIR = ROOT_DIR / "sessions"
 
 state_lock = threading.Lock()
@@ -93,15 +94,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/" or path == "/index.html":
-            html = DASHBOARD_HTML.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(html)))
-            self.end_headers()
-            self.wfile.write(html)
-            return
-
         if path == "/api/status":
             with state_lock:
                 snapshot = dict(run_state)
@@ -114,7 +106,22 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(snapshot)
             return
 
-        self._send_json({"error": "Not found"}, 404)
+        rel = path.lstrip("/") or "index.html"
+        target = (DIST_DIR / rel).resolve()
+        if not str(target).startswith(str(DIST_DIR.resolve())) or not target.is_file():
+            target = DIST_DIR / "index.html"
+
+        if target.is_file():
+            data = target.read_bytes()
+            ctype, _ = mimetypes.guess_type(str(target))
+            self.send_response(200)
+            self.send_header("Content-Type", ctype or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
+        self._send_json({"error": "Frontend not built. Run npm run build in frontend/."}, 404)
 
     def do_POST(self):
         path = urlparse(self.path).path
