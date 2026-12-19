@@ -20,12 +20,16 @@ INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
 RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 
+LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
+LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
+LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
 
-def load_daily_tracker() -> list:
-    if not DAILY_TRACKER_PATH.exists():
+
+def load_daily_tracker(path: Path = DAILY_TRACKER_PATH) -> list:
+    if not path.exists():
         return []
     try:
-        raw = json.loads(DAILY_TRACKER_PATH.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
         rows = [{"date": d, **vals} for d, vals in raw.items()]
         rows.sort(key=lambda r: r["date"], reverse=True)
         return rows
@@ -33,18 +37,18 @@ def load_daily_tracker() -> list:
         return []
 
 
-def bump_manual_applied():
+def bump_manual_applied(path: Path = DAILY_TRACKER_PATH):
     today = datetime.now().strftime("%Y-%m-%d")
     data = {}
-    if DAILY_TRACKER_PATH.exists():
+    if path.exists():
         try:
-            data = json.loads(DAILY_TRACKER_PATH.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
             data = {}
     entry = data.get(today, {"auto_applied": 0, "manual_applied": 0, "manual_queued": 0, "profile_refreshed": 0})
     entry["manual_applied"] = entry.get("manual_applied", 0) + 1
     data[today] = entry
-    DAILY_TRACKER_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 def load_json_list(path: Path) -> list:
@@ -60,9 +64,9 @@ def load_manual_jobs() -> list:
     return load_json_list(MANUAL_JOBS_PATH)
 
 
-def remove_manual_job(url: str) -> list:
-    items = [j for j in load_manual_jobs() if j.get("url") != url]
-    MANUAL_JOBS_PATH.write_text(json.dumps(items, indent=2), encoding="utf-8")
+def remove_manual_job(url: str, path: Path = MANUAL_JOBS_PATH) -> list:
+    items = [j for j in load_json_list(path) if j.get("url") != url]
+    path.write_text(json.dumps(items, indent=2), encoding="utf-8")
     return items
 
 state_lock = threading.Lock()
@@ -159,7 +163,12 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["applied_jobs"] = applied
             snapshot["applied_today"] = sum(1 for j in applied if j.get("date") == today_str)
             snapshot["naukri_inbox"] = load_json_list(INBOX_PATH)
-            snapshot["daily_tracker"] = load_daily_tracker()
+            snapshot["daily_tracker"] = load_daily_tracker(DAILY_TRACKER_PATH)
+            li_applied = load_json_list(LI_APPLIED_PATH)
+            snapshot["linkedin_manual_jobs"] = load_json_list(LI_MANUAL_PATH)
+            snapshot["linkedin_applied_jobs"] = li_applied
+            snapshot["linkedin_applied_today"] = sum(1 for j in li_applied if j.get("date") == today_str)
+            snapshot["linkedin_daily_tracker"] = load_daily_tracker(LI_TRACKER_PATH)
             snapshot["resume_info"] = {
                 "filename": RESUME_PATH.name,
                 "exists": RESUME_PATH.exists(),
@@ -208,6 +217,37 @@ class Handler(BaseHTTPRequestHandler):
                 cmd.extend(["--work-mode", str(payload["work_mode"])])
             started = run_subprocess(cmd, "Naukri Auto-Apply")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/linkedin/refresh":
+            started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--linkedin-only"], "LinkedIn Profile Refresh")
+            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/apply/linkedin":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            cmd = [
+                sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin",
+                "--max-apply", str(payload.get("max_apply", 25)),
+                "--job-age", str(payload.get("job_age", 2)),
+            ]
+            if payload.get("locations"):
+                cmd.extend(["--locations", str(payload["locations"])])
+            if payload.get("work_mode"):
+                cmd.extend(["--work-mode", str(payload["work_mode"])])
+            started = run_subprocess(cmd, "LinkedIn Easy Apply")
+            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/linkedin/manual-jobs/remove":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            items = remove_manual_job(payload.get("url", ""), LI_MANUAL_PATH)
+            bump_manual_applied(LI_TRACKER_PATH)
+            self._send_json({"ok": True, "linkedin_manual_jobs": items})
             return
 
         if path == "/api/naukri/refresh":

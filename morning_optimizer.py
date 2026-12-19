@@ -19,26 +19,38 @@ APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
 INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
 DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 
+LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
+LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
+LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
 
-def _bump_daily_tracker(field: str, inc: int = 1):
+
+def _bump_daily_tracker(field: str, inc: int = 1, tracker_path: Path = DAILY_TRACKER_PATH):
     today = datetime.now().strftime("%Y-%m-%d")
     data = {}
-    if DAILY_TRACKER_PATH.exists():
+    if tracker_path.exists():
         try:
-            data = json.loads(DAILY_TRACKER_PATH.read_text(encoding="utf-8"))
+            data = json.loads(tracker_path.read_text(encoding="utf-8"))
         except Exception:
             data = {}
     entry = data.get(today, {"auto_applied": 0, "manual_applied": 0, "manual_queued": 0, "profile_refreshed": 0})
     entry[field] = entry.get(field, 0) + inc
     data[today] = entry
-    DAILY_TRACKER_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tracker_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-def _add_applied_job(title: str, company: str, url: str, posted: str, score: int = 5):
+def _add_applied_job(
+    title: str,
+    company: str,
+    url: str,
+    posted: str,
+    score: int = 5,
+    applied_path: Path = APPLIED_JOBS_PATH,
+    tracker_path: Path = DAILY_TRACKER_PATH,
+):
     items = []
-    if APPLIED_JOBS_PATH.exists():
+    if applied_path.exists():
         try:
-            items = json.loads(APPLIED_JOBS_PATH.read_text(encoding="utf-8"))
+            items = json.loads(applied_path.read_text(encoding="utf-8"))
         except Exception:
             items = []
     items.insert(0, {
@@ -50,8 +62,8 @@ def _add_applied_job(title: str, company: str, url: str, posted: str, score: int
         "applied_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "date": datetime.now().strftime("%Y-%m-%d"),
     })
-    APPLIED_JOBS_PATH.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
-    _bump_daily_tracker("auto_applied", 1)
+    applied_path.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
+    _bump_daily_tracker("auto_applied", 1, tracker_path)
 
 
 def _score_job(title: str, snippet: str, profile: dict) -> int:
@@ -106,11 +118,20 @@ def _job_key(title: str, company: str) -> tuple[str, str]:
     return (company.strip().lower(), title.strip().lower())
 
 
-def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str, score: int = 3):
+def _add_manual_job(
+    title: str,
+    company: str,
+    url: str,
+    posted: str,
+    reason: str,
+    score: int = 3,
+    manual_path: Path = MANUAL_JOBS_PATH,
+    tracker_path: Path = DAILY_TRACKER_PATH,
+):
     items = []
-    if MANUAL_JOBS_PATH.exists():
+    if manual_path.exists():
         try:
-            items = json.loads(MANUAL_JOBS_PATH.read_text(encoding="utf-8"))
+            items = json.loads(manual_path.read_text(encoding="utf-8"))
         except Exception:
             items = []
 
@@ -129,8 +150,8 @@ def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str
         "reason": reason,
         "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     })
-    MANUAL_JOBS_PATH.write_text(json.dumps(items[:100], indent=2), encoding="utf-8")
-    _bump_daily_tracker("manual_queued", 1)
+    manual_path.write_text(json.dumps(items[:100], indent=2), encoding="utf-8")
+    _bump_daily_tracker("manual_queued", 1, tracker_path)
 
 
 def load_profile() -> dict:
@@ -264,7 +285,9 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                     page.wait_for_timeout(1500)
                     print("[naukri] Profile Summary optimized & saved.")
 
-            # 4. Optimize & Save Key Skills (add high-demand skill if missing)
+            print("[linkedin] Skills section checked/refreshed.")
+            _bump_daily_tracker("profile_refreshed", 1, LI_TRACKER_PATH)
+            return True
             skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
             if skills_edit.count() > 0:
                 skills_edit.click()
@@ -345,6 +368,130 @@ def fetch_naukri_inbox(headless: bool = False) -> list[dict]:
         finally:
             ctx.close()
     return messages
+
+
+def auto_apply_linkedin(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    headless: bool = False,
+) -> int:
+    from urllib.parse import quote_plus
+
+    roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
+    locations = locations_override or profile.get("preferred_locations") or ["India"]
+    tpr_sec = max_age_days * 86400
+    applied_count = 0
+    seen_keys: set[tuple[str, str]] = set()
+    seen_urls: set[str] = set()
+
+    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    with sync_playwright() as p:
+        ctx = launch_context(p, "linkedin", headless=headless)
+        page = ctx.new_page()
+        try:
+            for loc in locations:
+                if applied_count >= max_apply:
+                    break
+                for role in roles[:3]:
+                    if applied_count >= max_apply:
+                        break
+                    wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                    search_url = (
+                        f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
+                        f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true{wt}"
+                    )
+                    print(f"[linkedin-apply] Searching: {role} in {loc}...")
+                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                    try:
+                        page.wait_for_selector("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container", timeout=10000)
+                    except Exception:
+                        continue
+                    page.wait_for_timeout(1500)
+
+                    cards = page.locator("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container").all()
+                    print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
+
+                    for card in cards:
+                        if applied_count >= max_apply:
+                            break
+                        link_el = card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
+                        if link_el.count() == 0:
+                            continue
+                        title = link_el.inner_text().strip().split("\n")[0]
+                        href = link_el.get_attribute("href") or ""
+                        if href.startswith("/"):
+                            href = "https://www.linkedin.com" + href
+                        comp_el = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+
+                        if not title or not href:
+                            continue
+                        clean_href = _norm_url(href)
+                        key = _job_key(title, company)
+                        if clean_href in seen_urls or key in seen_keys:
+                            continue
+                        seen_urls.add(clean_href)
+                        seen_keys.add(key)
+
+                        score = _score_job(title, card.inner_text(), profile)
+                        if score < 3:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                            print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
+                            continue
+
+                        job_page = ctx.new_page()
+                        try:
+                            job_page.goto(href, wait_until="domcontentloaded", timeout=25000)
+                            job_page.wait_for_timeout(1800)
+                            easy_btn = job_page.locator("button.jobs-apply-button").first
+                            if easy_btn.count() == 0:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                continue
+
+                            easy_btn.click()
+                            job_page.wait_for_timeout(1200)
+                            submitted = False
+                            for _ in range(6):
+                                submit_btn = job_page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                if submit_btn.count() > 0:
+                                    submit_btn.click()
+                                    job_page.wait_for_timeout(1500)
+                                    submitted = True
+                                    break
+                                next_btn = job_page.locator(
+                                    "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
+                                ).first
+                                if next_btn.count() > 0:
+                                    next_btn.click()
+                                    job_page.wait_for_timeout(1000)
+                                else:
+                                    break
+
+                            if submitted:
+                                applied_count += 1
+                                _add_applied_job(title, company, href, f"<={max_age_days}d", score, LI_APPLIED_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] ({applied_count}/{max_apply}) Easy Applied ({score}/5 ★): {title}")
+                            else:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "Easy Apply needs manual input", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                        except Exception:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                        finally:
+                            job_page.close()
+
+            print(f"[linkedin-apply] Done. Total applied: {applied_count}")
+            return applied_count
+        except Exception as exc:
+            SCREENSHOTS_DIR.mkdir(exist_ok=True)
+            page.screenshot(path=str(SCREENSHOTS_DIR / "linkedin_apply_error.png"))
+            print(f"[linkedin-apply] ERROR: {exc}")
+            return applied_count
+        finally:
+            ctx.close()
 
 
 def _is_within_two_days(posted_text: str) -> bool:
@@ -492,6 +639,130 @@ def fetch_naukri_inbox(headless: bool = False) -> list[dict]:
     return messages
 
 
+def auto_apply_linkedin(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    headless: bool = False,
+) -> int:
+    from urllib.parse import quote_plus
+
+    roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
+    locations = locations_override or profile.get("preferred_locations") or ["India"]
+    tpr_sec = max_age_days * 86400
+    applied_count = 0
+    seen_keys: set[tuple[str, str]] = set()
+    seen_urls: set[str] = set()
+
+    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    with sync_playwright() as p:
+        ctx = launch_context(p, "linkedin", headless=headless)
+        page = ctx.new_page()
+        try:
+            for loc in locations:
+                if applied_count >= max_apply:
+                    break
+                for role in roles[:3]:
+                    if applied_count >= max_apply:
+                        break
+                    wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                    search_url = (
+                        f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
+                        f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true{wt}"
+                    )
+                    print(f"[linkedin-apply] Searching: {role} in {loc}...")
+                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                    try:
+                        page.wait_for_selector("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container", timeout=10000)
+                    except Exception:
+                        continue
+                    page.wait_for_timeout(1500)
+
+                    cards = page.locator("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container").all()
+                    print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
+
+                    for card in cards:
+                        if applied_count >= max_apply:
+                            break
+                        link_el = card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
+                        if link_el.count() == 0:
+                            continue
+                        title = link_el.inner_text().strip().split("\n")[0]
+                        href = link_el.get_attribute("href") or ""
+                        if href.startswith("/"):
+                            href = "https://www.linkedin.com" + href
+                        comp_el = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+
+                        if not title or not href:
+                            continue
+                        clean_href = _norm_url(href)
+                        key = _job_key(title, company)
+                        if clean_href in seen_urls or key in seen_keys:
+                            continue
+                        seen_urls.add(clean_href)
+                        seen_keys.add(key)
+
+                        score = _score_job(title, card.inner_text(), profile)
+                        if score < 3:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                            print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
+                            continue
+
+                        job_page = ctx.new_page()
+                        try:
+                            job_page.goto(href, wait_until="domcontentloaded", timeout=25000)
+                            job_page.wait_for_timeout(1800)
+                            easy_btn = job_page.locator("button.jobs-apply-button").first
+                            if easy_btn.count() == 0:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                continue
+
+                            easy_btn.click()
+                            job_page.wait_for_timeout(1200)
+                            submitted = False
+                            for _ in range(6):
+                                submit_btn = job_page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                if submit_btn.count() > 0:
+                                    submit_btn.click()
+                                    job_page.wait_for_timeout(1500)
+                                    submitted = True
+                                    break
+                                next_btn = job_page.locator(
+                                    "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
+                                ).first
+                                if next_btn.count() > 0:
+                                    next_btn.click()
+                                    job_page.wait_for_timeout(1000)
+                                else:
+                                    break
+
+                            if submitted:
+                                applied_count += 1
+                                _add_applied_job(title, company, href, f"<={max_age_days}d", score, LI_APPLIED_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] ({applied_count}/{max_apply}) Easy Applied ({score}/5 ★): {title}")
+                            else:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "Easy Apply needs manual input", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                        except Exception:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                        finally:
+                            job_page.close()
+
+            print(f"[linkedin-apply] Done. Total applied: {applied_count}")
+            return applied_count
+        except Exception as exc:
+            SCREENSHOTS_DIR.mkdir(exist_ok=True)
+            page.screenshot(path=str(SCREENSHOTS_DIR / "linkedin_apply_error.png"))
+            print(f"[linkedin-apply] ERROR: {exc}")
+            return applied_count
+        finally:
+            ctx.close()
+
+
 def update_linkedin(profile: dict, headless: bool = False) -> bool:
     print("[linkedin] Starting daily headline optimization...")
     with sync_playwright() as p:
@@ -561,7 +832,9 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                         page.wait_for_timeout(1500)
                         print("[linkedin] Skills updated (added Core Web Vitals) & saved.")
 
-            # 4. Optimize & Save Key Skills (add high-demand skill if missing)
+            print("[linkedin] Skills section checked/refreshed.")
+            _bump_daily_tracker("profile_refreshed", 1, LI_TRACKER_PATH)
+            return True
             skills_edit = page.locator("#lazyKeySkills .edit, div:has-text('Key skills') .edit").first
             if skills_edit.count() > 0:
                 skills_edit.click()
@@ -644,13 +917,139 @@ def fetch_naukri_inbox(headless: bool = False) -> list[dict]:
     return messages
 
 
+def auto_apply_linkedin(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    headless: bool = False,
+) -> int:
+    from urllib.parse import quote_plus
+
+    roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
+    locations = locations_override or profile.get("preferred_locations") or ["India"]
+    tpr_sec = max_age_days * 86400
+    applied_count = 0
+    seen_keys: set[tuple[str, str]] = set()
+    seen_urls: set[str] = set()
+
+    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
+    with sync_playwright() as p:
+        ctx = launch_context(p, "linkedin", headless=headless)
+        page = ctx.new_page()
+        try:
+            for loc in locations:
+                if applied_count >= max_apply:
+                    break
+                for role in roles[:3]:
+                    if applied_count >= max_apply:
+                        break
+                    wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                    search_url = (
+                        f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
+                        f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true{wt}"
+                    )
+                    print(f"[linkedin-apply] Searching: {role} in {loc}...")
+                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                    try:
+                        page.wait_for_selector("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container", timeout=10000)
+                    except Exception:
+                        continue
+                    page.wait_for_timeout(1500)
+
+                    cards = page.locator("[data-occludable-job-id], .scaffold-layout__list-item, .job-card-container").all()
+                    print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
+
+                    for card in cards:
+                        if applied_count >= max_apply:
+                            break
+                        link_el = card.locator("a[href*='/jobs/view/'], .job-card-list__title, a").first
+                        if link_el.count() == 0:
+                            continue
+                        title = link_el.inner_text().strip().split("\n")[0]
+                        href = link_el.get_attribute("href") or ""
+                        if href.startswith("/"):
+                            href = "https://www.linkedin.com" + href
+                        comp_el = card.locator(".job-card-container__primary-description, .artdeco-entity-lockup__subtitle").first
+                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+
+                        if not title or not href:
+                            continue
+                        clean_href = _norm_url(href)
+                        key = _job_key(title, company)
+                        if clean_href in seen_urls or key in seen_keys:
+                            continue
+                        seen_urls.add(clean_href)
+                        seen_keys.add(key)
+
+                        score = _score_job(title, card.inner_text(), profile)
+                        if score < 3:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                            print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
+                            continue
+
+                        job_page = ctx.new_page()
+                        try:
+                            job_page.goto(href, wait_until="domcontentloaded", timeout=25000)
+                            job_page.wait_for_timeout(1800)
+                            easy_btn = job_page.locator("button.jobs-apply-button").first
+                            if easy_btn.count() == 0:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                continue
+
+                            easy_btn.click()
+                            job_page.wait_for_timeout(1200)
+                            submitted = False
+                            for _ in range(6):
+                                submit_btn = job_page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                if submit_btn.count() > 0:
+                                    submit_btn.click()
+                                    job_page.wait_for_timeout(1500)
+                                    submitted = True
+                                    break
+                                next_btn = job_page.locator(
+                                    "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
+                                ).first
+                                if next_btn.count() > 0:
+                                    next_btn.click()
+                                    job_page.wait_for_timeout(1000)
+                                else:
+                                    break
+
+                            if submitted:
+                                applied_count += 1
+                                _add_applied_job(title, company, href, f"<={max_age_days}d", score, LI_APPLIED_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] ({applied_count}/{max_apply}) Easy Applied ({score}/5 ★): {title}")
+                            else:
+                                _add_manual_job(title, company, href, f"<={max_age_days}d", "Easy Apply needs manual input", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                        except Exception:
+                            _add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                        finally:
+                            job_page.close()
+
+            print(f"[linkedin-apply] Done. Total applied: {applied_count}")
+            return applied_count
+        except Exception as exc:
+            SCREENSHOTS_DIR.mkdir(exist_ok=True)
+            page.screenshot(path=str(SCREENSHOTS_DIR / "linkedin_apply_error.png"))
+            print(f"[linkedin-apply] ERROR: {exc}")
+            return applied_count
+        finally:
+            ctx.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Daily Naukri & LinkedIn Profile/Resume Optimizer")
     parser.add_argument("--login", choices=["naukri", "linkedin"], help="Open visible browser to save login session")
     parser.add_argument("--naukri-only", action="store_true", help="Refresh Naukri profile & dated resume only")
+    parser.add_argument("--linkedin-only", action="store_true", help="Refresh LinkedIn profile only")
     parser.add_argument("--naukri-inbox", action="store_true", help="Fetch Naukri recruiter inbox messages")
     parser.add_argument("--apply-naukri", action="store_true", help="Auto-apply to Naukri jobs")
-    parser.add_argument("--max-apply", type=int, default=25, help="Max Naukri applications")
+    parser.add_argument("--apply-linkedin", action="store_true", help="Auto-apply to LinkedIn Easy Apply jobs")
+    parser.add_argument("--max-apply", type=int, default=25, help="Max applications")
     parser.add_argument("--job-age", type=int, default=2, help="Max job age in days")
     parser.add_argument("--locations", type=str, default="", help="Comma-separated locations")
     parser.add_argument("--work-mode", type=str, default="", help="Work mode: remote, hybrid, or empty")
@@ -666,6 +1065,23 @@ def main():
         return
 
     profile = load_profile()
+    if args.linkedin_only:
+        ok = update_linkedin(profile, headless=args.headless)
+        if not ok:
+            sys.exit(1)
+        return
+
+    if args.apply_linkedin:
+        locs = [s.strip() for s in args.locations.split(",") if s.strip()] if args.locations else None
+        auto_apply_linkedin(
+            profile,
+            max_apply=args.max_apply,
+            max_age_days=args.job_age,
+            locations_override=locs,
+            work_mode=args.work_mode,
+            headless=args.headless,
+        )
+        return
     if args.apply_naukri:
         locs = [s.strip() for s in args.locations.split(",") if s.strip()] if args.locations else None
         auto_apply_naukri(

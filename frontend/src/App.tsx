@@ -29,6 +29,16 @@ interface StatusData {
     manual_queued: number;
     profile_refreshed: number;
   }>;
+  linkedin_manual_jobs?: JobItem[];
+  linkedin_applied_jobs?: JobItem[];
+  linkedin_applied_today?: number;
+  linkedin_daily_tracker?: Array<{
+    date: string;
+    auto_applied: number;
+    manual_applied: number;
+    manual_queued: number;
+    profile_refreshed: number;
+  }>;
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   profile: {
     headline?: string;
@@ -40,7 +50,7 @@ interface StatusData {
 }
 
 export default function App() {
-  const [page, setPage] = useState<'analytics' | 'naukri'>('analytics');
+  const [page, setPage] = useState<'analytics' | 'naukri' | 'linkedin'>('analytics');
   const [status, setStatus] = useState<StatusData | null>(null);
 
   // Profile editor state
@@ -100,6 +110,34 @@ export default function App() {
 
   const refreshNaukriOnly = async () => {
     await fetch('/api/naukri/refresh', { method: 'POST' });
+    fetchStatus();
+  };
+
+  const refreshLinkedInOnly = async () => {
+    await fetch('/api/linkedin/refresh', { method: 'POST' });
+    fetchStatus();
+  };
+
+  const runLinkedInApply = async () => {
+    await fetch('/api/apply/linkedin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        max_apply: maxApply,
+        job_age: jobAge,
+        locations,
+        work_mode: workMode,
+      }),
+    });
+    fetchStatus();
+  };
+
+  const removeLinkedInManualJob = async (url: string) => {
+    await fetch('/api/linkedin/manual-jobs/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
     fetchStatus();
   };
 
@@ -184,7 +222,7 @@ export default function App() {
       <header className="border-b border-white/10 bg-slate-950/90 sticky top-0 z-20 px-6 py-4">
         <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            {page === 'naukri' && (
+            {page !== 'analytics' && (
               <button
                 onClick={() => setPage('analytics')}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-white/10"
@@ -194,12 +232,18 @@ export default function App() {
             )}
             <div>
               <h1 className="text-lg font-semibold">
-                {page === 'analytics' ? 'Job Search Analytics' : 'Naukri Command Dashboard'}
+                {page === 'analytics'
+                  ? 'Job Search Analytics'
+                  : page === 'naukri'
+                    ? 'Naukri Command Dashboard'
+                    : 'LinkedIn Command Dashboard'}
               </h1>
               <p className="text-xs text-slate-400">
                 {page === 'analytics'
                   ? 'Daily Optimizer Overview & Portal Connections'
-                  : 'Naukri Auto-Apply, Profile Refresh, Inbox & Resume Manager'}
+                  : page === 'naukri'
+                    ? 'Naukri Auto-Apply, Profile Refresh, Inbox & Resume Manager'
+                    : 'LinkedIn Easy Apply, Manual Queue, Daily Tracker & Profile Refresh'}
               </p>
             </div>
           </div>
@@ -214,6 +258,12 @@ export default function App() {
                   Naukri →
                 </button>
                 <button
+                  onClick={() => setPage('linkedin')}
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-medium"
+                >
+                  LinkedIn →
+                </button>
+                <button
                   disabled={isRunning}
                   onClick={runOptimizer}
                   className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
@@ -221,7 +271,7 @@ export default function App() {
                   {isRunning ? 'Running...' : 'Run Morning Optimizer'}
                 </button>
               </>
-            ) : (
+            ) : page === 'naukri' ? (
               <>
                 <button
                   disabled={isRunning}
@@ -236,6 +286,23 @@ export default function App() {
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50"
                 >
                   {isRunning ? 'Running...' : `Auto-Apply Naukri (≤${jobAge}d)`}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  disabled={isRunning}
+                  onClick={refreshLinkedInOnly}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-sm font-medium disabled:opacity-50"
+                >
+                  Refresh LinkedIn Only
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={runLinkedInApply}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50"
+                >
+                  {isRunning ? 'Running...' : `Easy Apply LinkedIn (≤${jobAge}d)`}
                 </button>
               </>
             )}
@@ -287,14 +354,12 @@ export default function App() {
                     </div>
                   </div>
                   <div className="flex gap-2">
-                    {portal === 'naukri' && (
-                      <button
-                        onClick={() => setPage('naukri')}
-                        className="px-3 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-600 text-xs font-medium"
-                      >
-                        Open Naukri
-                      </button>
-                    )}
+                    <button
+                      onClick={() => setPage(portal)}
+                      className="px-3 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-600 text-xs font-medium capitalize"
+                    >
+                      Open {portal}
+                    </button>
                     <button
                       disabled={isRunning}
                       onClick={() => loginPortal(portal)}
@@ -615,6 +680,214 @@ export default function App() {
                     <div className="text-xs text-slate-500 p-2">Click "Sync Inbox" to fetch recruiter messages.</div>
                   )}
                 </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* DEDICATED LINKEDIN PAGE */}
+        {page === 'linkedin' && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-1">
+                <div className="text-xs text-slate-400">Daily Quota (LinkedIn)</div>
+                <div className="text-2xl font-bold text-emerald-400">
+                  {status?.linkedin_applied_today ?? 0} / {maxApply} Applied Today
+                </div>
+                <div className="text-xs text-slate-400">
+                  Total logged: {status?.linkedin_applied_jobs?.length ?? 0}
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-2">
+                <div className="text-xs text-slate-400">LinkedIn Profile Status</div>
+                <div className="text-sm font-semibold">
+                  {status?.sessions?.linkedin ? 'Connected & Ready' : 'Not Connected'}
+                </div>
+                <div className="text-xs text-slate-400">Last run: {status?.last_run || 'Never'}</div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-1">
+                <div className="text-xs text-slate-400">Manual Apply Queue</div>
+                <div className="text-2xl font-bold text-amber-400">
+                  {status?.linkedin_manual_jobs?.length ?? 0}
+                </div>
+                <div className="text-xs text-slate-400">Non-Easy-Apply / Low-match / Needs input</div>
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
+              <h2 className="text-sm font-semibold text-slate-200 mb-3">Easy Apply Filters</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Posted Within</label>
+                  <select
+                    value={jobAge}
+                    onChange={(e) => setJobAge(Number(e.target.value))}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={1}>1 Day</option>
+                    <option value={2}>2 Days</option>
+                    <option value={3}>3 Days</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Daily Limit</label>
+                  <select
+                    value={maxApply}
+                    onChange={(e) => setMaxApply(Number(e.target.value))}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={10}>10 Jobs</option>
+                    <option value={25}>25 Jobs</option>
+                    <option value={50}>50 Jobs</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Locations (comma-separated)</label>
+                  <input
+                    value={locations}
+                    onChange={(e) => setLocations(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Work Mode</label>
+                  <select
+                    value={workMode}
+                    onChange={(e) => setWorkMode(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">All Modes</option>
+                    <option value="remote">Remote</option>
+                    <option value="hybrid">Hybrid</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
+                  <span className="text-xs text-slate-400">{runMeta}</span>
+                </div>
+                <pre
+                  ref={logsEndRef}
+                  className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-64 overflow-y-auto whitespace-pre-wrap"
+                >
+                  {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
+                </pre>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-200">
+                    Manual Apply ({status?.linkedin_manual_jobs?.length || 0})
+                  </h2>
+                  <span className="text-xs text-slate-400">External / Manual input</span>
+                </div>
+                <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-64 overflow-y-auto space-y-2">
+                  {status?.linkedin_manual_jobs?.length ? (
+                    status.linkedin_manual_jobs.map((job) => (
+                      <div
+                        key={job.url}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-white/5"
+                      >
+                        <div className="min-w-0">
+                          <a
+                            href={job.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-semibold text-indigo-400 hover:underline block truncate"
+                          >
+                            {job.company} — {job.title} ↗
+                          </a>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {job.score ? `${job.score}/5 ★ • ` : ''}
+                            {job.posted} • {job.reason}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => removeLinkedInManualJob(job.url)}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 shrink-0"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500 p-2">No LinkedIn manual-apply jobs queued yet.</div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-200">Daily Application Tracker (LinkedIn)</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400 border-b border-white/10 uppercase">
+                    <tr>
+                      <th className="py-2 pr-4">Date</th>
+                      <th className="py-2 pr-4">Auto-Applied</th>
+                      <th className="py-2 pr-4">Manual Applied</th>
+                      <th className="py-2 pr-4">Manual Queued</th>
+                      <th className="py-2 pr-4">Profile Refreshed</th>
+                      <th className="py-2">Total Applied</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {status?.linkedin_daily_tracker?.length ? (
+                      status.linkedin_daily_tracker.map((row) => (
+                        <tr key={row.date}>
+                          <td className="py-2 pr-4 font-medium text-slate-200">{row.date}</td>
+                          <td className="py-2 pr-4 text-emerald-400 font-semibold">{row.auto_applied}</td>
+                          <td className="py-2 pr-4 text-sky-400 font-semibold">{row.manual_applied}</td>
+                          <td className="py-2 pr-4 text-amber-400">{row.manual_queued}</td>
+                          <td className="py-2 pr-4 text-slate-300">{row.profile_refreshed}x</td>
+                          <td className="py-2 font-bold text-indigo-400">
+                            {row.auto_applied + row.manual_applied}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={6} className="py-4 text-center text-slate-500">
+                          No LinkedIn daily activity tracked yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-200">
+                Applied Jobs Log ({status?.linkedin_applied_jobs?.length || 0})
+              </h2>
+              <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-56 overflow-y-auto space-y-2">
+                {status?.linkedin_applied_jobs?.length ? (
+                  status.linkedin_applied_jobs.map((job, i) => (
+                    <div key={i} className="p-2 rounded-lg bg-slate-900/80 border border-white/5">
+                      <a
+                        href={job.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-semibold text-emerald-400 hover:underline block truncate"
+                      >
+                        {job.company} — {job.title} ↗
+                      </a>
+                      <div className="text-[11px] text-slate-400">
+                        {job.score ? `${job.score}/5 ★ • ` : ''}
+                        {job.applied_at}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-xs text-slate-500 p-2">No LinkedIn Easy-Applied jobs logged yet.</div>
+                )}
               </div>
             </div>
           </>

@@ -102,3 +102,6 @@ manual_apply_jobs.json
 applied_jobs.json
 naukri_inbox.json
 daily_tracker.json
+linkedin_manual_jobs.json
+linkedin_applied_jobs.json
+linkedin_daily_tracker.json
