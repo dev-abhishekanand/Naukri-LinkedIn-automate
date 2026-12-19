@@ -135,7 +135,8 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["resume_info"] = {
                 "filename": RESUME_PATH.name,
                 "exists": RESUME_PATH.exists(),
-                "updated_at": datetime.fromtimestamp(RESUME_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M") if RESUME_PATH.exists() else None,
+                "size_kb": round(RESUME_PATH.stat().st_size / 1024, 1) if RESUME_PATH.exists() else 0,
+                "updated_at": datetime.fromtimestamp(RESUME_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S") if RESUME_PATH.exists() else None,
             }
             self._send_json(snapshot)
             return
@@ -201,7 +202,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Missing file content"}, 400)
                 return
             RESUME_PATH.write_bytes(base64.b64decode(b64))
-            self._send_json({"ok": True, "filename": RESUME_PATH.name})
+            self._send_json({
+                "ok": True,
+                "filename": RESUME_PATH.name,
+                "size_kb": round(RESUME_PATH.stat().st_size / 1024, 1),
+                "updated_at": datetime.fromtimestamp(RESUME_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+            })
             return
 
         if path in ("/api/login/naukri", "/api/login/linkedin"):

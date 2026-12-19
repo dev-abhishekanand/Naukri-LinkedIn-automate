@@ -21,7 +21,7 @@ interface StatusData {
   applied_jobs?: JobItem[];
   applied_today?: number;
   naukri_inbox?: Array<{ summary: string; fetched_at: string }>;
-  resume_info?: { filename: string; exists: boolean; updated_at: string | null };
+  resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -65,7 +65,7 @@ export default function App() {
         setSkills((data.profile.skills || []).join(', '));
         setExp(data.profile.experience_years ? String(data.profile.experience_years) : '');
         if (data.profile.preferred_locations?.length) {
-          setLocations(data.profile.preferred_locations[0]);
+          setLocations(data.profile.preferred_locations.join(', '));
         }
       }
     } catch (e) {
@@ -392,6 +392,7 @@ export default function App() {
                   {status?.resume_info?.filename || 'Abhishek_Anand_Resume.pdf'}
                 </div>
                 <div className="text-[11px] text-slate-400">
+                  {status?.resume_info?.size_kb ? `${status.resume_info.size_kb} KB • ` : ''}
                   Updated: {status?.resume_info?.updated_at || 'Unknown'}
                 </div>
                 <label className="inline-block cursor-pointer px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10">
@@ -430,10 +431,11 @@ export default function App() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Location</label>
+                  <label className="block text-xs text-slate-400 mb-1">Locations (comma-separated)</label>
                   <input
                     value={locations}
                     onChange={(e) => setLocations(e.target.value)}
+                    placeholder="Bengaluru, Hyderabad, Pune, Remote"
                     className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
                   />
                 </div>

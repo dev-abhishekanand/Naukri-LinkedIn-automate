@@ -307,78 +307,85 @@ def auto_apply_naukri(
     seen_keys: set[tuple[str, str]] = set()
     seen_urls: set[str] = set()
 
-    print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply})...")
+    print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, locations: {', '.join(locations)})...")
     with sync_playwright() as p:
         ctx = launch_context(p, "naukri", headless=headless)
         page = ctx.new_page()
         try:
-            for role in roles[:3]:
+            for loc in locations:
                 if applied_count >= max_apply:
                     break
-                role_slug = role.lower().replace(" ", "-").replace("+", "")
-                wfh_param = "&wfhType=2" if work_mode == "remote" else "&wfhType=3" if work_mode == "hybrid" else ""
-                search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge={max_age_days}{wfh_param}"
-                print(f"[naukri-apply] Searching: {search_url}")
-                page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
-                page.wait_for_timeout(1500)
-
-                cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
-                print(f"[naukri-apply] Found {len(cards)} jobs for '{role}' (<=2 days).")
-
-                for card in cards:
+                loc_slug = loc.strip().lower().replace(" ", "-")
+                for role in roles[:3]:
                     if applied_count >= max_apply:
                         break
-                    title_el = card.locator("a.title, a.jobTitle, .row1 a").first
-                    if title_el.count() == 0:
-                        continue
-                    title = title_el.inner_text().strip()
-                    comp_el = card.locator("a.comp-name, .companyInfo a, .row2 a").first
-                    company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
-                    href = title_el.get_attribute("href") or ""
-                    posted_el = card.locator(".job-post-day, .fleft.postedDate, span:has-text('day'), span:has-text('Today'), span:has-text('Just now')").first
-                    posted_txt = posted_el.inner_text().strip() if posted_el.count() > 0 else ""
-
-                    if not _is_within_two_days(posted_txt):
-                        continue
-                    if not href:
-                        continue
-
-                    clean_href = _norm_url(href)
-                    key = _job_key(title, company)
-                    if clean_href in seen_urls or key in seen_keys:
-                        continue
-                    seen_urls.add(clean_href)
-                    seen_keys.add(key)
-
-                    job_page = ctx.new_page()
+                    role_slug = role.lower().replace(" ", "-").replace("+", "")
+                    wfh_param = "&wfhType=2" if work_mode == "remote" else "&wfhType=3" if work_mode == "hybrid" else ""
+                    search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge={max_age_days}{wfh_param}"
+                    print(f"[naukri-apply] Searching: {search_url}")
+                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
-                        job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
-                        job_page.wait_for_timeout(1500)
-                        ext_btn = job_page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
-                        if ext_btn.count() > 0:
-                            ext_href = ext_btn.get_attribute("href") or href
-                            _add_manual_job(title, company, ext_href, posted_txt, "Apply on company site")
-                            print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
-                            continue
-                        apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
-                        if apply_btn.count() > 0:
-                            apply_btn.click()
-                            job_page.wait_for_timeout(1500)
-                            if "naukri.com" not in job_page.url:
-                                _add_manual_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site")
-                                print(f"[naukri-apply] Saved to Manual Apply (3rd-party): {title} ({company})")
-                            else:
-                                applied_count += 1
-                                _add_applied_job(title, company, href, posted_txt)
-                                print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
-                        else:
-                            _add_manual_job(title, company, href, posted_txt, "Manual apply required")
-                            print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
+                        page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
                     except Exception:
-                        _add_manual_job(title, company, href, posted_txt, "Could not auto-apply")
-                    finally:
-                        job_page.close()
+                        continue
+                    page.wait_for_timeout(1500)
+
+                    cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
+                    print(f"[naukri-apply] Found {len(cards)} jobs for '{role}' in '{loc}' (<= {max_age_days}d).")
+
+                    for card in cards:
+                        if applied_count >= max_apply:
+                            break
+                        title_el = card.locator("a.title, a.jobTitle, .row1 a").first
+                        if title_el.count() == 0:
+                            continue
+                        title = title_el.inner_text().strip()
+                        comp_el = card.locator("a.comp-name, .companyInfo a, .row2 a").first
+                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                        href = title_el.get_attribute("href") or ""
+                        posted_el = card.locator(".job-post-day, .fleft.postedDate, span:has-text('day'), span:has-text('Today'), span:has-text('Just now')").first
+                        posted_txt = posted_el.inner_text().strip() if posted_el.count() > 0 else ""
+
+                        if not _is_within_two_days(posted_txt):
+                            continue
+                        if not href:
+                            continue
+
+                        clean_href = _norm_url(href)
+                        key = _job_key(title, company)
+                        if clean_href in seen_urls or key in seen_keys:
+                            continue
+                        seen_urls.add(clean_href)
+                        seen_keys.add(key)
+
+                        job_page = ctx.new_page()
+                        try:
+                            job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
+                            job_page.wait_for_timeout(1500)
+                            ext_btn = job_page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
+                            if ext_btn.count() > 0:
+                                ext_href = ext_btn.get_attribute("href") or href
+                                _add_manual_job(title, company, ext_href, posted_txt, "Apply on company site")
+                                print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
+                                continue
+                            apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
+                            if apply_btn.count() > 0:
+                                apply_btn.click()
+                                job_page.wait_for_timeout(1500)
+                                if "naukri.com" not in job_page.url:
+                                    _add_manual_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site")
+                                    print(f"[naukri-apply] Saved to Manual Apply (3rd-party): {title} ({company})")
+                                else:
+                                    applied_count += 1
+                                    _add_applied_job(title, company, href, posted_txt)
+                                    print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
+                            else:
+                                _add_manual_job(title, company, href, posted_txt, "Manual apply required")
+                                print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
+                        except Exception:
+                            _add_manual_job(title, company, href, posted_txt, "Could not auto-apply")
+                        finally:
+                            job_page.close()
 
             print(f"[naukri-apply] Done. Total applied: {applied_count}")
             return applied_count
