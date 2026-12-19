@@ -128,11 +128,13 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
             else:
                 print("[naukri] WARNING: Headline edit button not found.")
 
-            # 3. Optimize & Save Profile Summary
-            sum_edit = page.locator("#lazyProfileSummary .edit, div:has-text('Profile summary') .edit").first
+            # 3. Optimize & Save Profile Summary (via Quick Link)
+            ql_sum = page.locator(".quickLink li:has-text('Profile summary'), .collection-item:has-text('Profile summary')").first
+            if ql_sum.count() > 0:
+                ql_sum.click()
+                page.wait_for_timeout(1200)
+            sum_edit = page.locator("div:has(> div > span:text-is('Profile summary')) .edit, div:has(> span:text-is('Profile summary')) .edit").first
             if sum_edit.count() > 0:
-                sum_edit.scroll_into_view_if_needed()
-                page.wait_for_timeout(500)
                 sum_edit.click()
                 page.wait_for_timeout(1200)
                 sum_box = page.locator("#profileSummaryTxt, textarea").first
@@ -168,8 +170,12 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                 elif page.locator(".crossIcon, button:has-text('Cancel'):visible").count() > 0:
                     page.keyboard.press("Escape")
 
-            # 6. Refresh & Save Career Profile
-            career_edit = page.locator("#lazyDesiredProfile .edit, div:has-text('Career profile') .edit").first
+            # 6. Refresh & Save Career Profile (via Quick Link)
+            ql_career = page.locator(".quickLink li:has-text('Career profile'), .collection-item:has-text('Career profile')").first
+            if ql_career.count() > 0:
+                ql_career.click()
+                page.wait_for_timeout(1200)
+            career_edit = page.locator("div:has(> div > span:text-is('Career profile')) .edit, div:has(> span:text-is('Career profile')) .edit").first
             if career_edit.count() > 0:
                 career_edit.click()
                 page.wait_for_timeout(1200)
@@ -270,8 +276,12 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                 elif page.locator(".crossIcon, button:has-text('Cancel'):visible").count() > 0:
                     page.keyboard.press("Escape")
 
-            # 6. Refresh & Save Career Profile
-            career_edit = page.locator("#lazyDesiredProfile .edit, div:has-text('Career profile') .edit").first
+            # 6. Refresh & Save Career Profile (via Quick Link)
+            ql_career = page.locator(".quickLink li:has-text('Career profile'), .collection-item:has-text('Career profile')").first
+            if ql_career.count() > 0:
+                ql_career.click()
+                page.wait_for_timeout(1200)
+            career_edit = page.locator("div:has(> div > span:text-is('Career profile')) .edit, div:has(> span:text-is('Career profile')) .edit").first
             if career_edit.count() > 0:
                 career_edit.click()
                 page.wait_for_timeout(1200)
