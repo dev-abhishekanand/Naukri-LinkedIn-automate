@@ -17,6 +17,14 @@ PROFILE_PATH = ROOT_DIR / "profile.yaml"
 MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
 
 
+def _norm_url(url: str) -> str:
+    return url.split("?")[0].rstrip("/").lower()
+
+
+def _job_key(title: str, company: str) -> tuple[str, str]:
+    return (company.strip().lower(), title.strip().lower())
+
+
 def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str):
     items = []
     if MANUAL_JOBS_PATH.exists():
@@ -24,8 +32,13 @@ def _add_manual_job(title: str, company: str, url: str, posted: str, reason: str
             items = json.loads(MANUAL_JOBS_PATH.read_text(encoding="utf-8"))
         except Exception:
             items = []
-    if any(i.get("url") == url for i in items):
-        return
+
+    clean_url = _norm_url(url)
+    key = _job_key(title, company)
+    for existing in items:
+        if _norm_url(existing.get("url", "")) == clean_url or _job_key(existing.get("title", ""), existing.get("company", "")) == key:
+            return
+
     items.insert(0, {
         "title": title,
         "company": company,
@@ -242,6 +255,8 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
     locations = profile.get("preferred_locations") or ["Bengaluru"]
     loc_slug = locations[0].lower().replace(" ", "-")
     applied_count = 0
+    seen_keys: set[tuple[str, str]] = set()
+    seen_urls: set[str] = set()
 
     print(f"[naukri-apply] Starting auto-apply (posted <= 2 days ago, limit {max_apply})...")
     with sync_playwright() as p:
@@ -279,6 +294,13 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
                     if not href:
                         continue
 
+                    clean_href = _norm_url(href)
+                    key = _job_key(title, company)
+                    if clean_href in seen_urls or key in seen_keys:
+                        continue
+                    seen_urls.add(clean_href)
+                    seen_keys.add(key)
+
                     job_page = ctx.new_page()
                     try:
                         job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
@@ -301,8 +323,9 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
                                 print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
                         else:
                             _add_manual_job(title, company, href, posted_txt, "Manual apply required")
+                            print(f"[naukri-apply] Saved to Manual Apply: {title} ({company})")
                     except Exception:
-                        pass
+                        _add_manual_job(title, company, href, posted_txt, "Could not auto-apply")
                     finally:
                         job_page.close()
 
