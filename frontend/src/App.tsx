@@ -60,6 +60,11 @@ export default function App() {
     fetchStatus();
   };
 
+  const runNaukriApply = async () => {
+    await fetch('/api/apply/naukri', { method: 'POST' });
+    fetchStatus();
+  };
+
   const loginPortal = async (portal: 'naukri' | 'linkedin') => {
     await fetch(`/api/login/${portal}`, { method: 'POST' });
     fetchStatus();
@@ -98,13 +103,22 @@ export default function App() {
             <h1 className="text-lg font-semibold">Naukri & LinkedIn Morning Optimizer</h1>
             <p className="text-xs text-slate-400">Daily Resume Upload, Headline, Summary & Key Skills</p>
           </div>
-          <button
-            disabled={isRunning}
-            onClick={runOptimizer}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
-          >
-            {isRunning ? 'Running...' : 'Run Morning Optimizer'}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              disabled={isRunning}
+              onClick={runNaukriApply}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50"
+            >
+              Auto-Apply Naukri (≤2 Days)
+            </button>
+            <button
+              disabled={isRunning}
+              onClick={runOptimizer}
+              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
+            >
+              {isRunning ? 'Running...' : 'Run Morning Optimizer'}
+            </button>
+          </div>
         </div>
       </header>
 

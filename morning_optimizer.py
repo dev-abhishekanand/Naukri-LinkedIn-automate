@@ -206,6 +206,84 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
             ctx.close()
 
 
+def _is_within_two_days(posted_text: str) -> bool:
+    t = posted_text.lower().strip()
+    if not t:
+        return True
+    if any(k in t for k in ("just now", "few hours", "today", "hour", "minute", "1 day", "2 days")):
+        return True
+    return False
+
+
+def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False) -> int:
+    roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
+    locations = profile.get("preferred_locations") or ["Bengaluru"]
+    loc_slug = locations[0].lower().replace(" ", "-")
+    applied_count = 0
+
+    print(f"[naukri-apply] Starting auto-apply (posted <= 2 days ago, limit {max_apply})...")
+    with sync_playwright() as p:
+        ctx = launch_context(p, "naukri", headless=headless)
+        page = ctx.new_page()
+        try:
+            for role in roles[:3]:
+                if applied_count >= max_apply:
+                    break
+                role_slug = role.lower().replace(" ", "-").replace("+", "")
+                search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge=2"
+                print(f"[naukri-apply] Searching: {search_url}")
+                page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
+                page.wait_for_timeout(1500)
+
+                cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
+                print(f"[naukri-apply] Found {len(cards)} jobs for '{role}' (<=2 days).")
+
+                for card in cards:
+                    if applied_count >= max_apply:
+                        break
+                    title_el = card.locator("a.title, a.jobTitle, .row1 a").first
+                    if title_el.count() == 0:
+                        continue
+                    title = title_el.inner_text().strip()
+                    href = title_el.get_attribute("href") or ""
+                    posted_el = card.locator(".job-post-day, .fleft.postedDate, span:has-text('day'), span:has-text('Today'), span:has-text('Just now')").first
+                    posted_txt = posted_el.inner_text().strip() if posted_el.count() > 0 else ""
+
+                    if not _is_within_two_days(posted_txt):
+                        continue
+                    if not href:
+                        continue
+
+                    job_page = ctx.new_page()
+                    try:
+                        job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
+                        job_page.wait_for_timeout(1500)
+                        ext_btn = job_page.locator("button:has-text('Apply on company site')").first
+                        if ext_btn.count() > 0:
+                            continue
+                        apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
+                        if apply_btn.count() > 0:
+                            apply_btn.click()
+                            job_page.wait_for_timeout(1500)
+                            applied_count += 1
+                            print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
+                    except Exception:
+                        pass
+                    finally:
+                        job_page.close()
+
+            print(f"[naukri-apply] Done. Total applied: {applied_count}")
+            return applied_count
+        except Exception as exc:
+            SCREENSHOTS_DIR.mkdir(exist_ok=True)
+            page.screenshot(path=str(SCREENSHOTS_DIR / "naukri_apply_error.png"))
+            print(f"[naukri-apply] ERROR: {exc}")
+            return applied_count
+        finally:
+            ctx.close()
+
+
 def update_linkedin(profile: dict, headless: bool = False) -> bool:
     print("[linkedin] Starting daily headline optimization...")
     with sync_playwright() as p:
@@ -338,6 +416,7 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
 def main():
     parser = argparse.ArgumentParser(description="Daily Naukri & LinkedIn Profile/Resume Optimizer")
     parser.add_argument("--login", choices=["naukri", "linkedin"], help="Open visible browser to save login session")
+    parser.add_argument("--apply-naukri", action="store_true", help="Auto-apply to Naukri jobs posted <= 2 days ago")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode (for CI/GitHub Actions)")
     args = parser.parse_args()
 
@@ -346,6 +425,9 @@ def main():
         return
 
     profile = load_profile()
+    if args.apply_naukri:
+        auto_apply_naukri(profile, max_apply=25, headless=args.headless)
+        return
     dated_resume = make_dated_resume()
     try:
         naukri_ok = update_naukri(profile, dated_resume, headless=args.headless)

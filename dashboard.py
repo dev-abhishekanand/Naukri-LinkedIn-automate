@@ -130,6 +130,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
             return
 
+        if path == "/api/apply/naukri":
+            started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--apply-naukri"], "Naukri Auto-Apply (<=2 Days)")
+            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
         if path in ("/api/login/naukri", "/api/login/linkedin"):
             portal = path.rsplit("/", 1)[-1]
             started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--login", portal], f"Login: {portal}")
