@@ -23,6 +23,98 @@ DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
 LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
 LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
+PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
+
+
+def _load_learned_answers() -> dict:
+    if not LEARNED_ANSWERS_PATH.exists():
+        return {}
+    try:
+        return json.loads(LEARNED_ANSWERS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _add_pending_question(question: str):
+    q = question.strip()
+    if not q:
+        return
+    items = []
+    if PENDING_QUESTIONS_PATH.exists():
+        try:
+            items = json.loads(PENDING_QUESTIONS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            items = []
+    if not any(i.lower() == q.lower() for i in items):
+        items.append(q)
+        PENDING_QUESTIONS_PATH.write_text(json.dumps(items[:50], indent=2), encoding="utf-8")
+
+
+def _answer_linkedin_modal(page, profile: dict):
+    learned = _load_learned_answers()
+    exp = str(profile.get("experience_years") or "3")
+    notice = str(profile.get("notice_period") or "15")
+    curr_ctc = str(profile.get("current_ctc") or "10")
+    exp_ctc = str(profile.get("expected_ctc") or "16")
+
+    # Fill visible text/number inputs inside the Easy Apply dialog
+    inputs = page.locator("dialog input:visible:not([type='file']):not([type='radio']):not([type='checkbox'])").all()
+    for inp in inputs:
+        try:
+            if (inp.input_value() or "").strip():
+                continue
+            inp_id = inp.get_attribute("id") or ""
+            lbl = page.locator(f"label[for='{inp_id}']").first
+            q_text = (lbl.inner_text().strip() if lbl.count() > 0 else inp.get_attribute("aria-label") or "").strip()
+            q_low = q_text.lower()
+
+            ans = None
+            for k, v in learned.items():
+                if k.lower() in q_low or q_low in k.lower():
+                    ans = str(v)
+                    break
+            if ans is None:
+                if "notice" in q_low:
+                    ans = notice
+                elif "expected" in q_low or "ectc" in q_low:
+                    ans = exp_ctc
+                elif "current" in q_low or "ctc" in q_low or "salary" in q_low:
+                    ans = curr_ctc
+                elif "year" in q_low or "experience" in q_low:
+                    ans = exp
+                elif q_text:
+                    _add_pending_question(q_text)
+                    ans = exp
+            if ans:
+                inp.fill(ans)
+        except Exception:
+            pass
+
+    # Select first valid option in unanswered <select> dropdowns
+    selects = page.locator("dialog select:visible").all()
+    for sel in selects:
+        try:
+            val = sel.input_value()
+            if not val or val.lower().startswith("select"):
+                opts = sel.locator("option").all()
+                if len(opts) > 1:
+                    sel.select_option(index=1)
+        except Exception:
+            pass
+
+    # Click 'Yes' radio buttons if none selected in a fieldset
+    fieldsets = page.locator("dialog fieldset:visible").all()
+    for fs in fieldsets:
+        try:
+            if fs.locator("input[type='radio']:checked").count() == 0:
+                yes_lbl = fs.locator("label:has-text('Yes')").first
+                if yes_lbl.count() > 0:
+                    yes_lbl.click()
+                elif fs.locator("label").count() > 0:
+                    fs.locator("label").first.click()
+        except Exception:
+            pass
 
 
 def _bump_daily_tracker(field: str, inc: int = 1, tracker_path: Path = DAILY_TRACKER_PATH):
@@ -465,7 +557,8 @@ def auto_apply_linkedin(
                             easy_btn.click()
                             page.wait_for_timeout(1200)
                             submitted = False
-                            for _ in range(6):
+                            for _ in range(8):
+                                _answer_linkedin_modal(page, profile)
                                 submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
                                 if submit_btn.count() > 0:
                                     submit_btn.click()
@@ -755,7 +848,8 @@ def auto_apply_linkedin(
                             easy_btn.click()
                             page.wait_for_timeout(1200)
                             submitted = False
-                            for _ in range(6):
+                            for _ in range(8):
+                                _answer_linkedin_modal(page, profile)
                                 submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
                                 if submit_btn.count() > 0:
                                     submit_btn.click()
@@ -1054,7 +1148,8 @@ def auto_apply_linkedin(
                             easy_btn.click()
                             page.wait_for_timeout(1200)
                             submitted = False
-                            for _ in range(6):
+                            for _ in range(8):
+                                _answer_linkedin_modal(page, profile)
                                 submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
                                 if submit_btn.count() > 0:
                                     submit_btn.click()

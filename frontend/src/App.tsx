@@ -39,6 +39,8 @@ interface StatusData {
     manual_queued: number;
     profile_refreshed: number;
   }>;
+  pending_questions?: string[];
+  learned_answers?: Record<string, string>;
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   profile: {
     headline?: string;
@@ -66,6 +68,7 @@ export default function App() {
   const [locations, setLocations] = useState('Bengaluru');
   const [workMode, setWorkMode] = useState('');
   const [resumeMsg, setResumeMsg] = useState('');
+  const [answersDraft, setAnswersDraft] = useState<Record<string, string>>({});
 
   const profileLoaded = useRef(false);
   const logsEndRef = useRef<HTMLPreElement | null>(null);
@@ -137,6 +140,22 @@ export default function App() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ url }),
+    });
+    fetchStatus();
+  };
+
+  const submitQuestionAnswer = async (question: string) => {
+    const ans = (answersDraft[question] || '').trim();
+    if (!ans) return;
+    await fetch('/api/questions/answer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question, answer: ans }),
+    });
+    setAnswersDraft((prev) => {
+      const next = { ...prev };
+      delete next[question];
+      return next;
     });
     fetchStatus();
   };
@@ -528,6 +547,37 @@ export default function App() {
             </div>
 
             {/* Live Logs + Manual Apply Side-by-Side */}
+            {/* Pending Questions (Answer Once -> Saved to profile.yaml & learned_answers.json) */}
+            {(status?.pending_questions?.length ?? 0) > 0 && (
+              <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-amber-300">
+                    Pending Easy Apply Questions ({status?.pending_questions?.length})
+                  </h2>
+                  <span className="text-xs text-amber-200/70">Answer once — auto-reused on all future runs</span>
+                </div>
+                <div className="space-y-2">
+                  {status?.pending_questions?.map((q) => (
+                    <div key={q} className="flex flex-wrap items-center gap-2 bg-slate-950/80 p-2.5 rounded-lg border border-white/10">
+                      <span className="text-xs text-slate-200 flex-1 min-w-[200px]">{q}</span>
+                      <input
+                        value={answersDraft[q] || ''}
+                        onChange={(e) => setAnswersDraft({ ...answersDraft, [q]: e.target.value })}
+                        placeholder="Your answer..."
+                        className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1 text-xs w-48"
+                      />
+                      <button
+                        onClick={() => submitQuestionAnswer(q)}
+                        className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-medium text-white"
+                      >
+                        Save Answer
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
@@ -627,6 +677,37 @@ export default function App() {
             </div>
 
             {/* Applied Jobs Log + Recruiter Inbox */}
+            {/* Pending Questions (Answer Once -> Saved to profile.yaml & learned_answers.json) */}
+            {(status?.pending_questions?.length ?? 0) > 0 && (
+              <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-amber-300">
+                    Pending Easy Apply Questions ({status?.pending_questions?.length})
+                  </h2>
+                  <span className="text-xs text-amber-200/70">Answer once — auto-reused on all future runs</span>
+                </div>
+                <div className="space-y-2">
+                  {status?.pending_questions?.map((q) => (
+                    <div key={q} className="flex flex-wrap items-center gap-2 bg-slate-950/80 p-2.5 rounded-lg border border-white/10">
+                      <span className="text-xs text-slate-200 flex-1 min-w-[200px]">{q}</span>
+                      <input
+                        value={answersDraft[q] || ''}
+                        onChange={(e) => setAnswersDraft({ ...answersDraft, [q]: e.target.value })}
+                        placeholder="Your answer..."
+                        className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1 text-xs w-48"
+                      />
+                      <button
+                        onClick={() => submitQuestionAnswer(q)}
+                        className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-medium text-white"
+                      >
+                        Save Answer
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-200">
@@ -765,6 +846,37 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* Pending Questions (Answer Once -> Saved to profile.yaml & learned_answers.json) */}
+            {(status?.pending_questions?.length ?? 0) > 0 && (
+              <div className="bg-amber-950/30 border border-amber-500/30 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-amber-300">
+                    Pending Easy Apply Questions ({status?.pending_questions?.length})
+                  </h2>
+                  <span className="text-xs text-amber-200/70">Answer once — auto-reused on all future runs</span>
+                </div>
+                <div className="space-y-2">
+                  {status?.pending_questions?.map((q) => (
+                    <div key={q} className="flex flex-wrap items-center gap-2 bg-slate-950/80 p-2.5 rounded-lg border border-white/10">
+                      <span className="text-xs text-slate-200 flex-1 min-w-[200px]">{q}</span>
+                      <input
+                        value={answersDraft[q] || ''}
+                        onChange={(e) => setAnswersDraft({ ...answersDraft, [q]: e.target.value })}
+                        placeholder="Your answer..."
+                        className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1 text-xs w-48"
+                      />
+                      <button
+                        onClick={() => submitQuestionAnswer(q)}
+                        className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-xs font-medium text-white"
+                      >
+                        Save Answer
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">

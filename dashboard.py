@@ -23,6 +23,38 @@ DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
 LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
 LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
+PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
+
+
+def load_learned_answers() -> dict:
+    if not LEARNED_ANSWERS_PATH.exists():
+        return {}
+    try:
+        return json.loads(LEARNED_ANSWERS_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_learned_answer(question: str, answer: str):
+    q = question.strip()
+    a = answer.strip()
+    if not q or not a:
+        return
+    learned = load_learned_answers()
+    learned[q] = a
+    LEARNED_ANSWERS_PATH.write_text(json.dumps(learned, indent=2), encoding="utf-8")
+
+    # Also persist in profile.yaml under learned_answers
+    prof = load_profile()
+    prof_answers = prof.get("learned_answers") or {}
+    prof_answers[q] = a
+    prof["learned_answers"] = prof_answers
+    with open(PROFILE_PATH, "w", encoding="utf-8") as f:
+        yaml.safe_dump(prof, f, sort_keys=False, allow_unicode=True)
+
+    pending = [x for x in load_json_list(PENDING_QUESTIONS_PATH) if x.lower() != q.lower()]
+    PENDING_QUESTIONS_PATH.write_text(json.dumps(pending, indent=2), encoding="utf-8")
 
 
 def load_daily_tracker(path: Path = DAILY_TRACKER_PATH) -> list:
@@ -169,6 +201,8 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["linkedin_applied_jobs"] = li_applied
             snapshot["linkedin_applied_today"] = sum(1 for j in li_applied if j.get("date") == today_str)
             snapshot["linkedin_daily_tracker"] = load_daily_tracker(LI_TRACKER_PATH)
+            snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
+            snapshot["learned_answers"] = load_learned_answers()
             snapshot["resume_info"] = {
                 "filename": RESUME_PATH.name,
                 "exists": RESUME_PATH.exists(),
@@ -239,6 +273,14 @@ class Handler(BaseHTTPRequestHandler):
                 cmd.extend(["--work-mode", str(payload["work_mode"])])
             started = run_subprocess(cmd, "LinkedIn Easy Apply")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/questions/answer":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            save_learned_answer(payload.get("question", ""), payload.get("answer", ""))
+            self._send_json({"ok": True})
             return
 
         if path == "/api/linkedin/manual-jobs/remove":
