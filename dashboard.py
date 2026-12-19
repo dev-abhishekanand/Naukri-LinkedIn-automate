@@ -15,15 +15,22 @@ PROFILE_PATH = ROOT_DIR / "profile.yaml"
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 SESSIONS_DIR = ROOT_DIR / "sessions"
 MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
+APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
+INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
+RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
+
+
+def load_json_list(path: Path) -> list:
+    if not path.exists():
+        return []
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
 
 
 def load_manual_jobs() -> list:
-    if not MANUAL_JOBS_PATH.exists():
-        return []
-    try:
-        return json.loads(MANUAL_JOBS_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return []
+    return load_json_list(MANUAL_JOBS_PATH)
 
 
 def remove_manual_job(url: str) -> list:
@@ -120,6 +127,16 @@ class Handler(BaseHTTPRequestHandler):
             }
             snapshot["profile"] = load_profile()
             snapshot["manual_jobs"] = load_manual_jobs()
+            applied = load_json_list(APPLIED_JOBS_PATH)
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            snapshot["applied_jobs"] = applied
+            snapshot["applied_today"] = sum(1 for j in applied if j.get("date") == today_str)
+            snapshot["naukri_inbox"] = load_json_list(INBOX_PATH)
+            snapshot["resume_info"] = {
+                "filename": RESUME_PATH.name,
+                "exists": RESUME_PATH.exists(),
+                "updated_at": datetime.fromtimestamp(RESUME_PATH.stat().st_mtime).strftime("%Y-%m-%d %H:%M") if RESUME_PATH.exists() else None,
+            }
             self._send_json(snapshot)
             return
 
@@ -148,8 +165,43 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/apply/naukri":
-            started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--apply-naukri"], "Naukri Auto-Apply (<=2 Days)")
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            cmd = [
+                sys.executable, "-u", "morning_optimizer.py", "--apply-naukri",
+                "--max-apply", str(payload.get("max_apply", 25)),
+                "--job-age", str(payload.get("job_age", 2)),
+            ]
+            if payload.get("locations"):
+                cmd.extend(["--locations", str(payload["locations"])])
+            if payload.get("work_mode"):
+                cmd.extend(["--work-mode", str(payload["work_mode"])])
+            started = run_subprocess(cmd, "Naukri Auto-Apply")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/naukri/refresh":
+            started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--naukri-only"], "Naukri Profile & Resume Refresh")
+            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/naukri/inbox":
+            started = run_subprocess([sys.executable, "-u", "morning_optimizer.py", "--naukri-inbox"], "Naukri Recruiter Inbox")
+            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/naukri/resume":
+            import base64
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            b64 = payload.get("content_base64", "")
+            if not b64:
+                self._send_json({"error": "Missing file content"}, 400)
+                return
+            RESUME_PATH.write_bytes(base64.b64decode(b64))
+            self._send_json({"ok": True, "filename": RESUME_PATH.name})
             return
 
         if path in ("/api/login/naukri", "/api/login/linkedin"):

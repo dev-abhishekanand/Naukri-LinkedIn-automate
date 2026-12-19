@@ -15,6 +15,26 @@ SCREENSHOTS_DIR = ROOT_DIR / "screenshots"
 RESUME_SRC = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
 MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
+APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
+INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
+
+
+def _add_applied_job(title: str, company: str, url: str, posted: str):
+    items = []
+    if APPLIED_JOBS_PATH.exists():
+        try:
+            items = json.loads(APPLIED_JOBS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            items = []
+    items.insert(0, {
+        "title": title,
+        "company": company,
+        "url": url,
+        "posted": posted or "<=2d",
+        "applied_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "date": datetime.now().strftime("%Y-%m-%d"),
+    })
+    APPLIED_JOBS_PATH.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
 
 
 def _norm_url(url: str) -> str:
@@ -241,6 +261,28 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
             ctx.close()
 
 
+def fetch_naukri_inbox(headless: bool = False) -> list[dict]:
+    print("[naukri-inbox] Checking Naukri recruiter messages / NVites...")
+    messages: list[dict] = []
+    with sync_playwright() as p:
+        ctx = launch_context(p, "naukri", headless=headless)
+        page = ctx.new_page()
+        try:
+            page.goto("https://www.naukri.com/mnjuser/inbox", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(3000)
+            for item in page.locator(".inbox-item, .nvite-card, .msg-card, article").all()[:15]:
+                txt = item.inner_text().strip().replace("\n", " | ")
+                if txt:
+                    messages.append({"summary": txt[:240], "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+            INBOX_PATH.write_text(json.dumps(messages, indent=2), encoding="utf-8")
+            print(f"[naukri-inbox] Fetched {len(messages)} recruiter messages.")
+        except Exception as exc:
+            print(f"[naukri-inbox] ERROR: {exc}")
+        finally:
+            ctx.close()
+    return messages
+
+
 def _is_within_two_days(posted_text: str) -> bool:
     t = posted_text.lower().strip()
     if not t:
@@ -250,15 +292,22 @@ def _is_within_two_days(posted_text: str) -> bool:
     return False
 
 
-def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False) -> int:
+def auto_apply_naukri(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    headless: bool = False,
+) -> int:
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
-    locations = profile.get("preferred_locations") or ["Bengaluru"]
+    locations = locations_override or profile.get("preferred_locations") or ["Bengaluru"]
     loc_slug = locations[0].lower().replace(" ", "-")
     applied_count = 0
     seen_keys: set[tuple[str, str]] = set()
     seen_urls: set[str] = set()
 
-    print(f"[naukri-apply] Starting auto-apply (posted <= 2 days ago, limit {max_apply})...")
+    print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply})...")
     with sync_playwright() as p:
         ctx = launch_context(p, "naukri", headless=headless)
         page = ctx.new_page()
@@ -267,7 +316,8 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
                 if applied_count >= max_apply:
                     break
                 role_slug = role.lower().replace(" ", "-").replace("+", "")
-                search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge=2"
+                wfh_param = "&wfhType=2" if work_mode == "remote" else "&wfhType=3" if work_mode == "hybrid" else ""
+                search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge={max_age_days}{wfh_param}"
                 print(f"[naukri-apply] Searching: {search_url}")
                 page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
@@ -320,6 +370,7 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
                                 print(f"[naukri-apply] Saved to Manual Apply (3rd-party): {title} ({company})")
                             else:
                                 applied_count += 1
+                                _add_applied_job(title, company, href, posted_txt)
                                 print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied: {title} ({posted_txt or '<=2d'})")
                         else:
                             _add_manual_job(title, company, href, posted_txt, "Manual apply required")
@@ -338,6 +389,28 @@ def auto_apply_naukri(profile: dict, max_apply: int = 25, headless: bool = False
             return applied_count
         finally:
             ctx.close()
+
+
+def fetch_naukri_inbox(headless: bool = False) -> list[dict]:
+    print("[naukri-inbox] Checking Naukri recruiter messages / NVites...")
+    messages: list[dict] = []
+    with sync_playwright() as p:
+        ctx = launch_context(p, "naukri", headless=headless)
+        page = ctx.new_page()
+        try:
+            page.goto("https://www.naukri.com/mnjuser/inbox", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(3000)
+            for item in page.locator(".inbox-item, .nvite-card, .msg-card, article").all()[:15]:
+                txt = item.inner_text().strip().replace("\n", " | ")
+                if txt:
+                    messages.append({"summary": txt[:240], "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+            INBOX_PATH.write_text(json.dumps(messages, indent=2), encoding="utf-8")
+            print(f"[naukri-inbox] Fetched {len(messages)} recruiter messages.")
+        except Exception as exc:
+            print(f"[naukri-inbox] ERROR: {exc}")
+        finally:
+            ctx.close()
+    return messages
 
 
 def update_linkedin(profile: dict, headless: bool = False) -> bool:
@@ -469,10 +542,38 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
             ctx.close()
 
 
+def fetch_naukri_inbox(headless: bool = False) -> list[dict]:
+    print("[naukri-inbox] Checking Naukri recruiter messages / NVites...")
+    messages: list[dict] = []
+    with sync_playwright() as p:
+        ctx = launch_context(p, "naukri", headless=headless)
+        page = ctx.new_page()
+        try:
+            page.goto("https://www.naukri.com/mnjuser/inbox", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(3000)
+            for item in page.locator(".inbox-item, .nvite-card, .msg-card, article").all()[:15]:
+                txt = item.inner_text().strip().replace("\n", " | ")
+                if txt:
+                    messages.append({"summary": txt[:240], "fetched_at": datetime.now().strftime("%Y-%m-%d %H:%M")})
+            INBOX_PATH.write_text(json.dumps(messages, indent=2), encoding="utf-8")
+            print(f"[naukri-inbox] Fetched {len(messages)} recruiter messages.")
+        except Exception as exc:
+            print(f"[naukri-inbox] ERROR: {exc}")
+        finally:
+            ctx.close()
+    return messages
+
+
 def main():
     parser = argparse.ArgumentParser(description="Daily Naukri & LinkedIn Profile/Resume Optimizer")
     parser.add_argument("--login", choices=["naukri", "linkedin"], help="Open visible browser to save login session")
-    parser.add_argument("--apply-naukri", action="store_true", help="Auto-apply to Naukri jobs posted <= 2 days ago")
+    parser.add_argument("--naukri-only", action="store_true", help="Refresh Naukri profile & dated resume only")
+    parser.add_argument("--naukri-inbox", action="store_true", help="Fetch Naukri recruiter inbox messages")
+    parser.add_argument("--apply-naukri", action="store_true", help="Auto-apply to Naukri jobs")
+    parser.add_argument("--max-apply", type=int, default=25, help="Max Naukri applications")
+    parser.add_argument("--job-age", type=int, default=2, help="Max job age in days")
+    parser.add_argument("--locations", type=str, default="", help="Comma-separated locations")
+    parser.add_argument("--work-mode", type=str, default="", help="Work mode: remote, hybrid, or empty")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode (for CI/GitHub Actions)")
     args = parser.parse_args()
 
@@ -480,13 +581,30 @@ def main():
         login_portal(args.login)
         return
 
+    if args.naukri_inbox:
+        fetch_naukri_inbox(headless=args.headless)
+        return
+
     profile = load_profile()
     if args.apply_naukri:
-        auto_apply_naukri(profile, max_apply=25, headless=args.headless)
+        locs = [s.strip() for s in args.locations.split(",") if s.strip()] if args.locations else None
+        auto_apply_naukri(
+            profile,
+            max_apply=args.max_apply,
+            max_age_days=args.job_age,
+            locations_override=locs,
+            work_mode=args.work_mode,
+            headless=args.headless,
+        )
         return
+
     dated_resume = make_dated_resume()
     try:
         naukri_ok = update_naukri(profile, dated_resume, headless=args.headless)
+        if args.naukri_only:
+            if not naukri_ok:
+                sys.exit(1)
+            return
         linkedin_ok = update_linkedin(profile, headless=args.headless)
         if not (naukri_ok and linkedin_ok):
             sys.exit(1)

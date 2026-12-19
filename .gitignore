@@ -99,3 +99,5 @@ sessions/
 screenshots/
 frontend/dist/
 manual_apply_jobs.json
+applied_jobs.json
+naukri_inbox.json

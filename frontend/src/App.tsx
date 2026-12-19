@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-interface ManualJob {
+interface JobItem {
   title: string;
   company: string;
   url: string;
   posted: string;
-  reason: string;
-  added_at: string;
+  reason?: string;
+  added_at?: string;
+  applied_at?: string;
 }
 
 interface StatusData {
@@ -16,22 +17,38 @@ interface StatusData {
   last_run: string | null;
   last_exit_code: number | null;
   sessions: { naukri: boolean; linkedin: boolean };
-  manual_jobs?: ManualJob[];
+  manual_jobs?: JobItem[];
+  applied_jobs?: JobItem[];
+  applied_today?: number;
+  naukri_inbox?: Array<{ summary: string; fetched_at: string }>;
+  resume_info?: { filename: string; exists: boolean; updated_at: string | null };
   profile: {
     headline?: string;
     target_roles?: string[];
     skills?: string[];
     experience_years?: number;
+    preferred_locations?: string[];
   };
 }
 
 export default function App() {
+  const [page, setPage] = useState<'analytics' | 'naukri'>('analytics');
   const [status, setStatus] = useState<StatusData | null>(null);
+
+  // Profile editor state
   const [headline, setHeadline] = useState('');
   const [roles, setRoles] = useState('');
   const [skills, setSkills] = useState('');
   const [exp, setExp] = useState('');
   const [saveMsg, setSaveMsg] = useState('');
+
+  // Naukri Auto-Apply filter state
+  const [jobAge, setJobAge] = useState(2);
+  const [maxApply, setMaxApply] = useState(25);
+  const [locations, setLocations] = useState('Bengaluru');
+  const [workMode, setWorkMode] = useState('');
+  const [resumeMsg, setResumeMsg] = useState('');
+
   const profileLoaded = useRef(false);
   const logsEndRef = useRef<HTMLPreElement | null>(null);
 
@@ -47,6 +64,9 @@ export default function App() {
         setRoles((data.profile.target_roles || []).join(', '));
         setSkills((data.profile.skills || []).join(', '));
         setExp(data.profile.experience_years ? String(data.profile.experience_years) : '');
+        if (data.profile.preferred_locations?.length) {
+          setLocations(data.profile.preferred_locations[0]);
+        }
       }
     } catch (e) {
       console.error(e);
@@ -70,8 +90,27 @@ export default function App() {
     fetchStatus();
   };
 
+  const refreshNaukriOnly = async () => {
+    await fetch('/api/naukri/refresh', { method: 'POST' });
+    fetchStatus();
+  };
+
+  const fetchInbox = async () => {
+    await fetch('/api/naukri/inbox', { method: 'POST' });
+    fetchStatus();
+  };
+
   const runNaukriApply = async () => {
-    await fetch('/api/apply/naukri', { method: 'POST' });
+    await fetch('/api/apply/naukri', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        max_apply: maxApply,
+        job_age: jobAge,
+        locations,
+        work_mode: workMode,
+      }),
+    });
     fetchStatus();
   };
 
@@ -87,6 +126,24 @@ export default function App() {
       body: JSON.stringify({ url }),
     });
     fetchStatus();
+  };
+
+  const uploadResume = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const b64 = (reader.result as string).split(',')[1];
+      await fetch('/api/naukri/resume', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content_base64: b64 }),
+      });
+      setResumeMsg('Base resume updated!');
+      setTimeout(() => setResumeMsg(''), 2500);
+      fetchStatus();
+    };
+    reader.readAsDataURL(file);
   };
 
   const saveProfile = async (e: React.FormEvent) => {
@@ -117,162 +174,396 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="border-b border-white/10 bg-slate-950/90 sticky top-0 z-20 px-6 py-4">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold">Naukri & LinkedIn Morning Optimizer</h1>
-            <p className="text-xs text-slate-400">Daily Resume Upload, Headline, Summary & Key Skills</p>
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {page === 'naukri' && (
+              <button
+                onClick={() => setPage('analytics')}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-white/10"
+              >
+                ← Analytics
+              </button>
+            )}
+            <div>
+              <h1 className="text-lg font-semibold">
+                {page === 'analytics' ? 'Job Search Analytics' : 'Naukri Command Dashboard'}
+              </h1>
+              <p className="text-xs text-slate-400">
+                {page === 'analytics'
+                  ? 'Daily Optimizer Overview & Portal Connections'
+                  : 'Naukri Auto-Apply, Profile Refresh, Inbox & Resume Manager'}
+              </p>
+            </div>
           </div>
+
           <div className="flex flex-wrap gap-2">
-            <button
-              disabled={isRunning}
-              onClick={runNaukriApply}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50"
-            >
-              Auto-Apply Naukri (≤2 Days)
-            </button>
-            <button
-              disabled={isRunning}
-              onClick={runOptimizer}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
-            >
-              {isRunning ? 'Running...' : 'Run Morning Optimizer'}
-            </button>
+            {page === 'analytics' ? (
+              <>
+                <button
+                  onClick={() => setPage('naukri')}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-medium"
+                >
+                  Naukri →
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={runOptimizer}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
+                >
+                  {isRunning ? 'Running...' : 'Run Morning Optimizer'}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  disabled={isRunning}
+                  onClick={refreshNaukriOnly}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-sm font-medium disabled:opacity-50"
+                >
+                  Refresh Naukri Only
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={runNaukriApply}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium disabled:opacity-50"
+                >
+                  {isRunning ? 'Running...' : `Auto-Apply Naukri (≤${jobAge}d)`}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-6 py-6 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {(['naukri', 'linkedin'] as const).map((portal) => (
-            <div
-              key={portal}
-              className="bg-slate-900/80 border border-white/10 rounded-xl p-4 flex items-center justify-between"
-            >
-              <div>
-                <div className="font-semibold capitalize">{portal}</div>
-                <div className="text-xs text-slate-400">
-                  {status?.sessions?.[portal] ? 'Session saved' : 'Not connected'}
+      <main className="max-w-6xl mx-auto px-6 py-6 space-y-6">
+        {/* MAIN PAGE: ANALYTICS ONLY */}
+        {page === 'analytics' && (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
+                <div className="text-xs text-slate-400">Naukri Applied Today</div>
+                <div className="text-2xl font-bold text-emerald-400 mt-1">
+                  {status?.applied_today ?? 0} / {maxApply}
                 </div>
               </div>
-              <button
-                disabled={isRunning}
-                onClick={() => loginPortal(portal)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10 disabled:opacity-50"
-              >
-                Connect / Re-login
-              </button>
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
+                <div className="text-xs text-slate-400">Total Applied</div>
+                <div className="text-2xl font-bold text-indigo-400 mt-1">
+                  {status?.applied_jobs?.length ?? 0}
+                </div>
+              </div>
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
+                <div className="text-xs text-slate-400">Manual Apply Queue</div>
+                <div className="text-2xl font-bold text-amber-400 mt-1">
+                  {status?.manual_jobs?.length ?? 0}
+                </div>
+              </div>
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
+                <div className="text-xs text-slate-400">Recruiter Messages</div>
+                <div className="text-2xl font-bold text-sky-400 mt-1">
+                  {status?.naukri_inbox?.length ?? 0}
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
-              <span className="text-xs text-slate-400">{runMeta}</span>
-            </div>
-            <pre
-              ref={logsEndRef}
-              className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-64 overflow-y-auto whitespace-pre-wrap"
-            >
-              {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
-            </pre>
-          </div>
-
-          <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-200">
-                Manual Apply ({status?.manual_jobs?.length || 0})
-              </h2>
-              <span className="text-xs text-slate-400">Company / 3rd-party links</span>
-            </div>
-            <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-64 overflow-y-auto space-y-2">
-              {status?.manual_jobs?.length ? (
-                status.manual_jobs.map((job) => (
-                  <div
-                    key={job.url}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-white/5"
-                  >
-                    <div className="min-w-0">
-                      <a
-                        href={job.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-indigo-400 hover:underline block truncate"
-                      >
-                        {job.company} — {job.title} ↗
-                      </a>
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {job.posted} • {job.reason}
-                      </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {(['naukri', 'linkedin'] as const).map((portal) => (
+                <div
+                  key={portal}
+                  className="bg-slate-900/80 border border-white/10 rounded-xl p-4 flex items-center justify-between"
+                >
+                  <div>
+                    <div className="font-semibold capitalize">{portal}</div>
+                    <div className="text-xs text-slate-400">
+                      {status?.sessions?.[portal] ? 'Session saved' : 'Not connected'}
                     </div>
+                  </div>
+                  <div className="flex gap-2">
+                    {portal === 'naukri' && (
+                      <button
+                        onClick={() => setPage('naukri')}
+                        className="px-3 py-1.5 rounded-lg bg-sky-600/80 hover:bg-sky-600 text-xs font-medium"
+                      >
+                        Open Naukri
+                      </button>
+                    )}
                     <button
-                      onClick={() => removeManualJob(job.url)}
-                      className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 shrink-0"
+                      disabled={isRunning}
+                      onClick={() => loginPortal(portal)}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10 disabled:opacity-50"
                     >
-                      Done
+                      Connect / Re-login
                     </button>
                   </div>
-                ))
-              ) : (
-                <div className="text-xs text-slate-500 p-2">
-                  No external/company-site jobs queued yet.
                 </div>
-              )}
+              ))}
             </div>
-          </div>
-        </div>
 
-        <form onSubmit={saveProfile} className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-200">Profile Keywords (profile.yaml)</h2>
-            {saveMsg && <span className="text-xs text-emerald-400">{saveMsg}</span>}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-            <div className="sm:col-span-2">
-              <label className="block text-xs text-slate-400 mb-1">
-                Custom Headline (optional, overrides auto-generated)
-              </label>
-              <input
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
-              />
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-200">Last Optimizer Run</h2>
+                <span className="text-xs text-slate-400">{runMeta}</span>
+              </div>
+              <pre
+                ref={logsEndRef}
+                className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-44 overflow-y-auto whitespace-pre-wrap"
+              >
+                {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
+              </pre>
             </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Target Roles (comma-separated)</label>
-              <input
-                value={roles}
-                onChange={(e) => setRoles(e.target.value)}
-                className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
-              />
+
+            <form onSubmit={saveProfile} className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-slate-200">Profile Keywords (profile.yaml)</h2>
+                {saveMsg && <span className="text-xs text-emerald-400">{saveMsg}</span>}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-slate-400 mb-1">Custom Headline (optional)</label>
+                  <input
+                    value={headline}
+                    onChange={(e) => setHeadline(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Target Roles (comma-separated)</label>
+                  <input
+                    value={roles}
+                    onChange={(e) => setRoles(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Experience (years)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    value={exp}
+                    onChange={(e) => setExp(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs text-slate-400 mb-1">Core Skills (comma-separated)</label>
+                  <input
+                    value={skills}
+                    onChange={(e) => setSkills(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
+                  />
+                </div>
+              </div>
+              <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">
+                Save Profile
+              </button>
+            </form>
+          </>
+        )}
+
+        {/* DEDICATED NAUKRI PAGE */}
+        {page === 'naukri' && (
+          <>
+            {/* Top Stats + Profile Health + Resume Manager */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-1">
+                <div className="text-xs text-slate-400">Daily Quota</div>
+                <div className="text-2xl font-bold text-emerald-400">
+                  {status?.applied_today ?? 0} / {maxApply} Applied Today
+                </div>
+                <div className="text-xs text-slate-400">Total logged: {status?.applied_jobs?.length ?? 0}</div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-2">
+                <div className="text-xs text-slate-400">Naukri Profile Status</div>
+                <div className="text-sm font-semibold">
+                  {status?.sessions?.naukri ? 'Connected & Ready' : 'Not Connected'}
+                </div>
+                <div className="text-xs text-slate-400">
+                  Last run: {status?.last_run || 'Never'}
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-slate-400">Resume Manager</span>
+                  {resumeMsg && <span className="text-xs text-emerald-400">{resumeMsg}</span>}
+                </div>
+                <div className="text-xs font-medium text-slate-200 truncate">
+                  {status?.resume_info?.filename || 'Abhishek_Anand_Resume.pdf'}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Updated: {status?.resume_info?.updated_at || 'Unknown'}
+                </div>
+                <label className="inline-block cursor-pointer px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10">
+                  Replace Base PDF
+                  <input type="file" accept=".pdf" onChange={uploadResume} className="hidden" />
+                </label>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Experience (years)</label>
-              <input
-                type="number"
-                step="0.5"
-                value={exp}
-                onChange={(e) => setExp(e.target.value)}
-                className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
-              />
+
+            {/* Auto-Apply Filter Controls */}
+            <div className="bg-slate-900/80 border border-white/10 rounded-xl p-4">
+              <h2 className="text-sm font-semibold text-slate-200 mb-3">Auto-Apply Filters</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Posted Within</label>
+                  <select
+                    value={jobAge}
+                    onChange={(e) => setJobAge(Number(e.target.value))}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={1}>1 Day</option>
+                    <option value={2}>2 Days</option>
+                    <option value={3}>3 Days</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Daily Limit</label>
+                  <select
+                    value={maxApply}
+                    onChange={(e) => setMaxApply(Number(e.target.value))}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value={10}>10 Jobs</option>
+                    <option value={25}>25 Jobs</option>
+                    <option value={50}>50 Jobs</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Location</label>
+                  <input
+                    value={locations}
+                    onChange={(e) => setLocations(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Work Mode</label>
+                  <select
+                    value={workMode}
+                    onChange={(e) => setWorkMode(e.target.value)}
+                    className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">All Modes</option>
+                    <option value="remote">Remote / WFH</option>
+                    <option value="hybrid">Hybrid</option>
+                  </select>
+                </div>
+              </div>
             </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs text-slate-400 mb-1">Core Skills (comma-separated)</label>
-              <input
-                value={skills}
-                onChange={(e) => setSkills(e.target.value)}
-                className="w-full bg-slate-950 border border-white/10 rounded-lg px-3 py-2"
-              />
+
+            {/* Live Logs + Manual Apply Side-by-Side */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-200">Live Execution Logs</h2>
+                  <span className="text-xs text-slate-400">{runMeta}</span>
+                </div>
+                <pre
+                  ref={logsEndRef}
+                  className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-64 overflow-y-auto whitespace-pre-wrap"
+                >
+                  {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
+                </pre>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-200">
+                    Manual Apply ({status?.manual_jobs?.length || 0})
+                  </h2>
+                  <span className="text-xs text-slate-400">Company / 3rd-party links</span>
+                </div>
+                <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-64 overflow-y-auto space-y-2">
+                  {status?.manual_jobs?.length ? (
+                    status.manual_jobs.map((job) => (
+                      <div
+                        key={job.url}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-900/90 border border-white/5"
+                      >
+                        <div className="min-w-0">
+                          <a
+                            href={job.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-semibold text-indigo-400 hover:underline block truncate"
+                          >
+                            {job.company} — {job.title} ↗
+                          </a>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {job.posted} • {job.reason}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => removeManualJob(job.url)}
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 shrink-0"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500 p-2">No external/company-site jobs queued yet.</div>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-medium"
-          >
-            Save Profile
-          </button>
-        </form>
+
+            {/* Applied Jobs Log + Recruiter Inbox */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-slate-200">
+                  Applied Jobs Log ({status?.applied_jobs?.length || 0})
+                </h2>
+                <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-56 overflow-y-auto space-y-2">
+                  {status?.applied_jobs?.length ? (
+                    status.applied_jobs.map((job, i) => (
+                      <div key={i} className="p-2 rounded-lg bg-slate-900/80 border border-white/5">
+                        <a
+                          href={job.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-semibold text-emerald-400 hover:underline block truncate"
+                        >
+                          {job.company} — {job.title} ↗
+                        </a>
+                        <div className="text-[11px] text-slate-400">{job.applied_at}</div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500 p-2">No auto-applied jobs logged yet.</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-slate-900/80 border border-white/10 rounded-xl p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-slate-200">
+                    Recruiter Inbox / NVites ({status?.naukri_inbox?.length || 0})
+                  </h2>
+                  <button
+                    disabled={isRunning}
+                    onClick={fetchInbox}
+                    className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs border border-white/10 disabled:opacity-50"
+                  >
+                    Sync Inbox
+                  </button>
+                </div>
+                <div className="bg-slate-950 border border-white/10 rounded-lg p-2.5 h-56 overflow-y-auto space-y-2">
+                  {status?.naukri_inbox?.length ? (
+                    status.naukri_inbox.map((m, i) => (
+                      <div key={i} className="p-2 rounded-lg bg-slate-900/80 border border-white/5 text-xs text-slate-200">
+                        {m.summary}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-xs text-slate-500 p-2">Click "Sync Inbox" to fetch recruiter messages.</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </main>
     </div>
   );
