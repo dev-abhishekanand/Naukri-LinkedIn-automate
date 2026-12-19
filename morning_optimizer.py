@@ -108,7 +108,7 @@ def update_naukri(profile: dict, dated_resume: Path, headless: bool = False) -> 
                 if headline_box.count() > 0:
                     optimized = build_optimized_headline(profile, max_len=250)
                     headline_box.fill(optimized)
-                save_btn = page.locator("button:has-text('Save'), button[type='submit']").first
+                save_btn = page.locator("button:has-text('Save'):visible").first
                 if save_btn.count() > 0:
                     save_btn.click()
                     page.wait_for_timeout(2000)
@@ -141,7 +141,7 @@ def update_linkedin(profile: dict, headless: bool = False) -> bool:
                 print("[linkedin] ERROR: Not logged in. Run: python morning_optimizer.py --login linkedin")
                 return False
 
-            edit_intro = page.locator("button[aria-label='Edit intro']").first
+            edit_intro = page.locator("button[aria-label*='Edit intro'], a[href*='edit/intro'], section.artdeco-card button[aria-label*='Edit']").first
             if edit_intro.count() > 0:
                 edit_intro.click()
                 page.wait_for_timeout(1500)
