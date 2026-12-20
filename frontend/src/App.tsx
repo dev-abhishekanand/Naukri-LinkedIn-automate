@@ -89,6 +89,7 @@ const PORTAL_META: Record<PortalKey, { name: string; accent: string; badge: stri
 export default function App() {
   const [page, setPage] = useState<NavPage>('overview');
   const [wsTab, setWsTab] = useState<WorkspaceTab>('manual');
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [status, setStatus] = useState<StatusData | null>(null);
 
   // Profile & Resume state
@@ -491,7 +492,15 @@ export default function App() {
                 </div>
               </div>
               <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
-                <div className="text-xs text-slate-400">Auto-Schedule</div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-slate-400">Auto-Schedule</span>
+                  <button
+                    onClick={() => setScheduleOpen(true)}
+                    className="text-[11px] text-indigo-400 hover:underline"
+                  >
+                    View Pipeline →
+                  </button>
+                </div>
                 <button
                   onClick={() => post('/api/scheduler/toggle')}
                   className={`mt-1.5 px-3 py-1 rounded-lg text-xs font-semibold ${
@@ -502,23 +511,6 @@ export default function App() {
                 >
                   {status?.scheduler?.enabled ? 'ON (8:45 AM IST)' : 'OFF'}
                 </button>
-              </div>
-            </div>
-
-            {/* 5-Stage Pipeline Flow */}
-            <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Daily Automation Pipeline (IST)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                {(status?.scheduler?.slots || []).map((slot, idx) => (
-                  <div key={slot.time} className="bg-slate-950 border border-white/10 rounded-lg p-3 relative">
-                    <div className="text-[11px] font-semibold text-indigo-400">
-                      {idx + 1}. {slot.time}
-                    </div>
-                    <div className="text-xs text-slate-200 mt-1">{slot.label}</div>
-                  </div>
-                ))}
               </div>
             </div>
 
@@ -1391,6 +1383,52 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* Daily Automation Pipeline Modal */}
+      {scheduleOpen && (
+        <div
+          onClick={() => setScheduleOpen(false)}
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-900 border border-white/10 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-semibold">Daily Automation Pipeline (IST)</h2>
+                <p className="text-xs text-slate-400">Runs automatically when server is active</p>
+              </div>
+              <button
+                onClick={() => setScheduleOpen(false)}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs"
+              >
+                Close
+              </button>
+            </div>
+            <div className="space-y-2">
+              {(status?.scheduler?.slots || []).map((slot, idx) => (
+                <div key={slot.time} className="flex items-center justify-between bg-slate-950 border border-white/10 rounded-lg px-3 py-2 text-xs">
+                  <span className="font-semibold text-indigo-400">{idx + 1}. {slot.time}</span>
+                  <span className="text-slate-200">{slot.label}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-1">
+              <button
+                onClick={() => post('/api/scheduler/toggle')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                  status?.scheduler?.enabled
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-slate-800 text-slate-400 border border-white/10'
+                }`}
+              >
+                {status?.scheduler?.enabled ? 'Auto-Schedule: ON' : 'Auto-Schedule: OFF'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
