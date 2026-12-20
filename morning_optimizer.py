@@ -34,6 +34,85 @@ HIRIST_TRACKER_PATH = ROOT_DIR / "hirist_daily_tracker.json"
 
 LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
 PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
+SEEN_JOBS_PATH = ROOT_DIR / "seen_jobs.json"
+
+DOMAIN_ALLOWLIST = (
+    "react", "reactjs", "react.js", "next", "nextjs", "next.js",
+    "frontend", "front-end", "front end", "ui developer", "ui engineer", "user interface",
+    "javascript", "js developer", "typescript", "ts developer",
+    "mern", "mean", "node", "nodejs", "node.js", "express",
+    "full stack", "full-stack", "fullstack",
+    "web developer", "web engineer", "software engineer", "software developer",
+    "sde", "product engineer", "application developer",
+    "tailwind", "redux", "graphql", "micro frontend", "micro-frontend",
+)
+
+DOMAIN_BLOCKLIST = (
+    "java ", "spring", ".net", "dotnet", "c#", "python", "golang", "php", "ruby",
+    "android", "ios ", "flutter", "qa ", "testing", "sdet", "devops",
+    "sap ", "aem ", "drupal", "wordpress", "shopify", "salesforce",
+    "data engineer", "ml ", "ai/ml", "principal", "staff", "architect", "manager", "director",
+)
+
+
+def _is_domain_match(title: str) -> bool:
+    t = f" {title.lower()} "
+    if any(b in t for b in DOMAIN_BLOCKLIST):
+        return False
+    return any(a in t for a in DOMAIN_ALLOWLIST)
+
+
+def _is_exp_allowed(text: str, max_exp: int = 6) -> bool:
+    t = text.lower()
+    for m in re.finditer(r"(\d+)\s*(?:-|to|\+)?\s*(?:\d+)?\s*(?:yrs?|years?)", t):
+        min_y = int(m.group(1))
+        if min_y > max_exp:
+            return False
+    return True
+
+
+def _load_seen_history(extra_paths: list[Path]) -> tuple[set[str], set[tuple[str, str]]]:
+    seen_urls: set[str] = set()
+    seen_keys: set[tuple[str, str]] = set()
+    paths = [SEEN_JOBS_PATH, *extra_paths]
+    for p in paths:
+        if not p.exists():
+            continue
+        try:
+            items = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(items, dict):
+                for u in items.get("urls", []):
+                    seen_urls.add(u)
+                for k in items.get("keys", []):
+                    if isinstance(k, list) and len(k) == 2:
+                        seen_keys.add((k[0], k[1]))
+            elif isinstance(items, list):
+                for j in items:
+                    if j.get("url"):
+                        seen_urls.add(_norm_url(j["url"]))
+                    if j.get("title") or j.get("company"):
+                        seen_keys.add(_job_key(j.get("title", ""), j.get("company", "")))
+        except Exception:
+            pass
+    return seen_urls, seen_keys
+
+
+def _mark_seen(url: str, title: str, company: str):
+    data = {"urls": [], "keys": []}
+    if SEEN_JOBS_PATH.exists():
+        try:
+            data = json.loads(SEEN_JOBS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            data = {"urls": [], "keys": []}
+    cu = _norm_url(url)
+    ck = list(_job_key(title, company))
+    if cu and cu not in data["urls"]:
+        data["urls"].append(cu)
+    if ck not in data["keys"]:
+        data["keys"].append(ck)
+    data["urls"] = data["urls"][-1500:]
+    data["keys"] = data["keys"][-1500:]
+    SEEN_JOBS_PATH.write_text(json.dumps(data), encoding="utf-8")
 
 
 def _load_learned_answers() -> dict:
@@ -501,8 +580,7 @@ def auto_apply_linkedin(
     locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
     applied_count = 0
-    seen_keys: set[tuple[str, str]] = set()
-    seen_urls: set[str] = set()
+    seen_urls, seen_keys = _load_seen_history([LI_APPLIED_PATH, LI_MANUAL_PATH])
 
     print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
@@ -565,9 +643,15 @@ def auto_apply_linkedin(
                             continue
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
+                        _mark_seen(href, title, company)
+
+                        if not _is_domain_match(title):
+                            continue
 
                         desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                        if not _is_exp_allowed(desc_text, 6):
+                            continue
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
@@ -660,8 +744,7 @@ def auto_apply_naukri(
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     locations = locations_override or profile.get("preferred_locations") or ["Bengaluru"]
     applied_count = 0
-    seen_keys: set[tuple[str, str]] = set()
-    seen_urls: set[str] = set()
+    seen_urls, seen_keys = _load_seen_history([APPLIED_JOBS_PATH, MANUAL_JOBS_PATH])
 
     print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
@@ -677,7 +760,7 @@ def auto_apply_naukri(
                         break
                     role_slug = role.lower().replace(" ", "-").replace("+", "")
                     wfh_param = "&wfhType=2" if work_mode == "remote" else "&wfhType=3" if work_mode == "hybrid" else ""
-                    search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge={max_age_days}{wfh_param}"
+                    search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}?jobAge={max_age_days}&experience=4{wfh_param}"
                     print(f"[naukri-apply] Searching: {search_url}")
                     page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                     try:
@@ -713,8 +796,11 @@ def auto_apply_naukri(
                             continue
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
+                        _mark_seen(href, title, company)
 
                         snippet = card.inner_text()
+                        if not _is_domain_match(title) or not _is_exp_allowed(snippet, 6):
+                            continue
                         score = _score_job(title, snippet, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, posted_txt, f"Low match ({score}/5 ★)", score)
@@ -801,8 +887,7 @@ def auto_apply_linkedin(
     locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
     applied_count = 0
-    seen_keys: set[tuple[str, str]] = set()
-    seen_urls: set[str] = set()
+    seen_urls, seen_keys = _load_seen_history([LI_APPLIED_PATH, LI_MANUAL_PATH])
 
     print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
@@ -865,9 +950,15 @@ def auto_apply_linkedin(
                             continue
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
+                        _mark_seen(href, title, company)
+
+                        if not _is_domain_match(title):
+                            continue
 
                         desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                        if not _is_exp_allowed(desc_text, 6):
+                            continue
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
@@ -1107,8 +1198,7 @@ def auto_apply_linkedin(
     locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
     applied_count = 0
-    seen_keys: set[tuple[str, str]] = set()
-    seen_urls: set[str] = set()
+    seen_urls, seen_keys = _load_seen_history([LI_APPLIED_PATH, LI_MANUAL_PATH])
 
     print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
@@ -1171,9 +1261,15 @@ def auto_apply_linkedin(
                             continue
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
+                        _mark_seen(href, title, company)
+
+                        if not _is_domain_match(title):
+                            continue
 
                         desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                        if not _is_exp_allowed(desc_text, 6):
+                            continue
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
                             _add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
@@ -1255,7 +1351,7 @@ def auto_apply_instahyre(
 
     deadline = time.time() + time_limit_minutes * 60
     applied_count = 0
-    seen_keys: set[tuple[str, str]] = set()
+    seen_urls, seen_keys = _load_seen_history([INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH])
 
     print(f"[instahyre-apply] Starting auto-apply (limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
@@ -1300,7 +1396,11 @@ def auto_apply_instahyre(
                         if key in seen_keys:
                             continue
                         seen_keys.add(key)
+                        _mark_seen(href, title, company)
                         new_in_batch += 1
+
+                        if not _is_domain_match(title) or not _is_exp_allowed(txt, 6):
+                            continue
 
                         score = _score_job(title, txt, profile)
                         if score < 3:
@@ -1363,8 +1463,7 @@ def auto_apply_hirist(
     deadline = time.time() + time_limit_minutes * 60
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     applied_count = 0
-    seen_keys: set[tuple[str, str]] = set()
-    seen_urls: set[str] = set()
+    seen_urls, seen_keys = _load_seen_history([HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH])
 
     print(f"[hirist-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
@@ -1374,7 +1473,7 @@ def auto_apply_hirist(
             for kw in ["react-jobs", "frontend-jobs", "javascript-jobs"]:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                search_url = f"https://www.hirist.com/k/{kw}"
+                search_url = f"https://www.hirist.com/k/{kw}?minexp=0&maxexp=6"
                 print(f"[hirist-apply] Searching: {search_url}")
                 page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_timeout(3000)
@@ -1402,6 +1501,10 @@ def auto_apply_hirist(
                             continue
                         seen_urls.add(clean_href)
                         seen_keys.add(key)
+                        _mark_seen(href, title, company)
+
+                        if not _is_domain_match(title) or not _is_exp_allowed(txt, 6):
+                            continue
 
                         score = _score_job(title, txt, profile)
                         if score < 3:

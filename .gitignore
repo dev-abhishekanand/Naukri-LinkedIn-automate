@@ -111,3 +111,5 @@ instahyre_*.json
 hirist_*.json
 resume_meta.json
 jobpitch_history.json
+seen_jobs.json
+scheduler_state.json

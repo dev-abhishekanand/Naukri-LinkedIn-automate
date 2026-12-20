@@ -22,6 +22,7 @@ RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 RESUME_META_PATH = ROOT_DIR / "resume_meta.json"
 DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 JOBPITCH_HISTORY_PATH = ROOT_DIR / "jobpitch_history.json"
+SCHEDULER_STATE_PATH = ROOT_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
 
@@ -150,45 +151,50 @@ scheduler_state = {
 }
 
 
+def _load_completed_slots() -> set[str]:
+    if not SCHEDULER_STATE_PATH.exists():
+        return set()
+    try:
+        data = json.loads(SCHEDULER_STATE_PATH.read_text(encoding="utf-8"))
+        return set(data.get("completed", []))
+    except Exception:
+        return set()
+
+
+def _mark_slot_completed(slot_key: str):
+    completed = _load_completed_slots()
+    completed.add(slot_key)
+    SCHEDULER_STATE_PATH.write_text(json.dumps({"completed": sorted(completed)[-60:]}, indent=2), encoding="utf-8")
+
+
 def scheduler_loop():
     ist = timezone(timedelta(hours=5, minutes=30))
+    schedule_jobs = [
+        ("08:45", [sys.executable, "-u", "morning_optimizer.py"], "Scheduled 8:45 AM Profile Optimizer"),
+        ("09:00", [sys.executable, "-u", "morning_optimizer.py", "--apply-naukri", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"], "Scheduled 9:00 AM Naukri Auto-Apply (25)"),
+        ("09:30", [sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"], "Scheduled 9:30 AM LinkedIn Easy Apply (25)"),
+        ("10:00", [sys.executable, "-u", "morning_optimizer.py", "--apply-instahyre", "--max-apply", "25", "--time-limit", "20"], "Scheduled 10:00 AM Instahyre Auto-Apply (25)"),
+        ("10:20", [sys.executable, "-u", "morning_optimizer.py", "--apply-hirist", "--max-apply", "25", "--time-limit", "25"], "Scheduled 10:20 AM Hirist Auto-Apply (25)"),
+        ("10:50", None, "Scheduled 10:50 AM Daily Morning Digest"),
+    ]
     while True:
         try:
-            if scheduler_state["enabled"]:
+            if scheduler_state["enabled"] and not run_state["is_running"]:
                 now = datetime.now(ist)
+                today_str = now.strftime("%Y-%m-%d")
                 hhmm = now.strftime("%H:%M")
-                slot_key = f"{now.strftime('%Y-%m-%d')} {hhmm}"
-                if slot_key != scheduler_state["last_slot"] and not run_state["is_running"]:
-                    if hhmm == "08:45":
+                completed = _load_completed_slots()
+
+                for slot_hhmm, cmd, label in schedule_jobs:
+                    slot_key = f"{today_str} {slot_hhmm}"
+                    if hhmm >= slot_hhmm and slot_key not in completed:
+                        _mark_slot_completed(slot_key)
                         scheduler_state["last_slot"] = slot_key
-                        run_subprocess([sys.executable, "-u", "morning_optimizer.py"], "Scheduled 8:45 AM Profile Optimizer")
-                    elif hhmm == "09:00":
-                        scheduler_state["last_slot"] = slot_key
-                        run_subprocess(
-                            [sys.executable, "-u", "morning_optimizer.py", "--apply-naukri", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"],
-                            "Scheduled 9:00 AM Naukri Auto-Apply (25)",
-                        )
-                    elif hhmm == "09:30":
-                        scheduler_state["last_slot"] = slot_key
-                        run_subprocess(
-                            [sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"],
-                            "Scheduled 9:30 AM LinkedIn Easy Apply (25)",
-                        )
-                    elif hhmm == "10:00":
-                        scheduler_state["last_slot"] = slot_key
-                        run_subprocess(
-                            [sys.executable, "-u", "morning_optimizer.py", "--apply-instahyre", "--max-apply", "25", "--time-limit", "20"],
-                            "Scheduled 10:00 AM Instahyre Auto-Apply (25)",
-                        )
-                    elif hhmm == "10:20":
-                        scheduler_state["last_slot"] = slot_key
-                        run_subprocess(
-                            [sys.executable, "-u", "morning_optimizer.py", "--apply-hirist", "--max-apply", "25", "--time-limit", "25"],
-                            "Scheduled 10:20 AM Hirist Auto-Apply (25)",
-                        )
-                    elif hhmm == "10:50":
-                        scheduler_state["last_slot"] = slot_key
-                        send_morning_digest()
+                        if cmd is None:
+                            send_morning_digest()
+                        else:
+                            run_subprocess(cmd, label)
+                        break
         except Exception:
             pass
         time.sleep(20)
