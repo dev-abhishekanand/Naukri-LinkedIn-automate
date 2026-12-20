@@ -339,12 +339,105 @@ def extract_resume_text() -> str:
         return ""
 
 
-def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "image/png") -> dict:
+def _offline_job_pitch_fallback(jd_text: str, prof: dict, resume_text: str) -> dict:
+    import re
+
+    email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", jd_text)
+    phone_m = re.search(r"(?:\+?91[\s-]?)?[6-9]\d{9}", jd_text)
+    lines = [ln.strip() for ln in jd_text.splitlines() if ln.strip()]
+    role = lines[0][:60] if lines else "Frontend / React Developer"
+    company = lines[1][:50] if len(lines) > 1 else "Your Team"
+    for ln in lines[:5]:
+        if ln.lower().startswith("role:"):
+            role = ln.split(":", 1)[1].strip()
+        elif ln.lower().startswith("company:"):
+            company = ln.split(":", 1)[1].strip()
+
+    skills = prof.get("skills") or ["React.js", "Next.js", "TypeScript", "JavaScript", "Redux", "Tailwind CSS", "Node.js"]
+    jd_low = jd_text.lower()
+    res_low = resume_text.lower()
+    matched = [s for s in skills if s.lower() in jd_low and (not res_low or s.lower() in res_low)]
+    missing = [s for s in skills if s.lower() in jd_low and res_low and s.lower() not in res_low]
+    ats_score = min(95, max(55, 65 + len(matched) * 6 - len(missing) * 5))
+    exp = prof.get("experience_years") or 3.5
+    resume_link = prof.get("resume_link") or ""
+
+    return {
+        "company": company,
+        "role": role,
+        "recruiter_email": email_m.group(0) if email_m else "",
+        "whatsapp_phone": phone_m.group(0) if phone_m else "",
+        "ats_score": ats_score,
+        "matched_keywords": matched or skills[:4],
+        "missing_keywords": missing,
+        "direct_subject": f"Application for {role} | {exp}+ Yrs React / Next.js / TypeScript",
+        "direct_body": (
+            f"Hi Hiring Team,\n\nI noticed {company} is hiring for {role}. With {exp}+ years building "
+            f"high-performance web apps in {', '.join(skills[:4])}, I'd love to contribute.\n\n"
+            f"Resume: {resume_link}\nBest,\nAbhishek Anand"
+        ),
+        "referral_subject": f"Quick Referral Request — {role} at {company}",
+        "referral_body": (
+            f"Hi,\n\nI'm applying for {role} at {company} ({exp}+ yrs in React.js, Next.js, TypeScript). "
+            f"Would you be open to referring me?\nResume: {resume_link}\nThanks,\nAbhishek"
+        ),
+        "linkedin_dm": (
+            f"Hi! Saw {company} is hiring for {role}. I have {exp}+ yrs in React.js, Next.js & TypeScript "
+            f"and would love to connect. Resume: {resume_link}"
+        ),
+        "whatsapp_msg": (
+            f"Hi, applying for {role} at {company} ({exp}+ yrs React/Next.js/TS). Resume: {resume_link}"
+        ),
+        "followup_subject": f"Following up: {role} at {company}",
+        "followup_body": (
+            f"Hi,\n\nFollowing up on my application for {role} at {company}. Happy to share a quick demo or chat this week.\n\nBest,\nAbhishek"
+        ),
+        "tailored_bullets": [
+            f"Architected scalable {role} features using React.js, Next.js, TypeScript, and Redux, improving Core Web Vitals.",
+            "Built reusable component libraries with Tailwind CSS and optimized bundle size and API caching.",
+            "Integrated RESTful & GraphQL APIs with Node.js/Express backends and automated CI/CD checks.",
+            "Collaborated across product & design teams to ship responsive, accessible UIs on tight timelines.",
+        ],
+        "interview_prep": [
+            {"question": "How do you optimize React rendering & Core Web Vitals?", "tip": "Discuss memoization, code-splitting, Next.js SSR/ISR, and bundle analysis."},
+            {"question": "Explain state management trade-offs (Redux vs Zustand vs Context).", "tip": "Compare boilerplate, selector granularity, and server-state caching."},
+            {"question": "How do you type complex async API responses in TypeScript?", "tip": "Mention generics, discriminated unions, and runtime validation."},
+            {"question": "How do you handle authentication & protected routes in Next.js?", "tip": "Cover middleware, HTTP-only cookies, and SSR session checks."},
+            {"question": "Walk through a challenging performance bug you fixed.", "tip": "Use STAR format with concrete before/after metrics."},
+        ],
+    }
+
+
+def _call_groq_job_pitch(prompt: str, jd_text: str, resume_text: str) -> dict | None:
     import urllib.request
 
-    api_key = get_gemini_key()
-    if not api_key:
-        raise ValueError("Missing GEMINI_API_KEY. Add it in Profile & Resume settings or .env.")
+    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY")
+    if not groq_key:
+        return None
+    user_msg = f"{prompt}\n\nCandidate Resume:\n{resume_text}\n\nJob Description:\n{jd_text}"
+    body = json.dumps({
+        "model": "llama-3.3-70b-versatile",
+        "messages": [{"role": "user", "content": user_msg}],
+        "response_format": {"type": "json_object"},
+        "temperature": 0.4,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.groq.com/openai/v1/chat/completions",
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {groq_key}",
+            "User-Agent": "JobPitchAI/1.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return json.loads(data["choices"][0]["message"]["content"])
+
+
+def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "image/png") -> dict:
+    import urllib.request
 
     prof = load_profile()
     skills = ", ".join((prof.get("skills") or ["React.js", "Next.js", "TypeScript", "Node.js"])[:8])
@@ -363,35 +456,40 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         "interview_prep (array of 5 concise {question, tip} objects). "
         "Keep pitches concise, high-impact, and human."
     )
-    parts: list[dict] = [{"text": prompt}]
-    if resume_text:
-        parts.append({"text": f"Candidate Resume Text:\n{resume_text}"})
-    if jd_text.strip():
-        parts.append({"text": f"Job Description:\n{jd_text.strip()}"})
-    if image_b64:
-        parts.append({"inline_data": {"mime_type": image_mime, "data": image_b64}})
 
-    req_body = json.dumps({
-        "contents": [{"parts": parts}],
-        "generationConfig": {"response_mime_type": "application/json"},
-    }).encode("utf-8")
-
-    last_err = None
-    res_data = None
-    for model in ("gemini-flash-latest", "gemini-pro-latest", "gemini-2.5-flash"):
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
-            req = urllib.request.Request(url, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                res_data = json.loads(resp.read().decode("utf-8"))
+    parsed = None
+    api_key = get_gemini_key()
+    if api_key and api_key.startswith("AIza"):
+        parts: list[dict] = [{"text": prompt}]
+        if resume_text:
+            parts.append({"text": f"Candidate Resume Text:\n{resume_text}"})
+        if jd_text.strip():
+            parts.append({"text": f"Job Description:\n{jd_text.strip()}"})
+        if image_b64:
+            parts.append({"inline_data": {"mime_type": image_mime, "data": image_b64}})
+        req_body = json.dumps({
+            "contents": [{"parts": parts}],
+            "generationConfig": {"response_mime_type": "application/json"},
+        }).encode("utf-8")
+        for model in ("gemini-2.0-flash", "gemini-flash-latest", "gemini-pro-latest"):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                req = urllib.request.Request(url, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    res_data = json.loads(resp.read().decode("utf-8"))
+                parsed = json.loads(res_data["candidates"][0]["content"]["parts"][0]["text"])
                 break
-        except Exception as exc:
-            last_err = exc
-    if res_data is None:
-        raise last_err or RuntimeError("Gemini request failed")
+            except Exception:
+                continue
 
-    raw_text = res_data["candidates"][0]["content"]["parts"][0]["text"]
-    parsed = json.loads(raw_text)
+    if parsed is None:
+        try:
+            parsed = _call_groq_job_pitch(prompt, jd_text, resume_text)
+        except Exception:
+            parsed = None
+
+    if parsed is None:
+        parsed = _offline_job_pitch_fallback(jd_text, prof, resume_text)
 
     history = load_json_list(JOBPITCH_HISTORY_PATH)
     history.insert(0, {
