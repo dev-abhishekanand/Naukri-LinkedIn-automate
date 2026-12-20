@@ -597,18 +597,21 @@ def auto_apply_linkedin(
                 for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
-                    wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
-                    search_url = (
-                        f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
-                        f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true{wt}"
-                    )
-                    print(f"[linkedin-apply] Searching: {role} in {loc}...")
-                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-                    try:
-                        page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
-                    except Exception:
-                        print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
-                        continue
+                    for start_offset in (0, 25):
+                        if applied_count >= max_apply or time.time() >= deadline:
+                            break
+                        wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                        search_url = (
+                            f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
+                            f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&start={start_offset}{wt}"
+                        )
+                        print(f"[linkedin-apply] Searching: {role} in {loc} (page {start_offset // 25 + 1})...")
+                        page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                        try:
+                            page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
+                        except Exception:
+                            print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
+                            break
 
                     for _ in range(4):
                         page.evaluate("""() => {
@@ -905,18 +908,21 @@ def auto_apply_linkedin(
                 for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
-                    wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
-                    search_url = (
-                        f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
-                        f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true{wt}"
-                    )
-                    print(f"[linkedin-apply] Searching: {role} in {loc}...")
-                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-                    try:
-                        page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
-                    except Exception:
-                        print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
-                        continue
+                    for start_offset in (0, 25):
+                        if applied_count >= max_apply or time.time() >= deadline:
+                            break
+                        wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                        search_url = (
+                            f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
+                            f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&start={start_offset}{wt}"
+                        )
+                        print(f"[linkedin-apply] Searching: {role} in {loc} (page {start_offset // 25 + 1})...")
+                        page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                        try:
+                            page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
+                        except Exception:
+                            print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
+                            break
 
                     for _ in range(4):
                         page.evaluate("""() => {
@@ -1217,18 +1223,21 @@ def auto_apply_linkedin(
                 for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
-                    wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
-                    search_url = (
-                        f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
-                        f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true{wt}"
-                    )
-                    print(f"[linkedin-apply] Searching: {role} in {loc}...")
-                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-                    try:
-                        page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
-                    except Exception:
-                        print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
-                        continue
+                    for start_offset in (0, 25):
+                        if applied_count >= max_apply or time.time() >= deadline:
+                            break
+                        wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                        search_url = (
+                            f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
+                            f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&start={start_offset}{wt}"
+                        )
+                        print(f"[linkedin-apply] Searching: {role} in {loc} (page {start_offset // 25 + 1})...")
+                        page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                        try:
+                            page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
+                        except Exception:
+                            print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
+                            break
 
                     for _ in range(4):
                         page.evaluate("""() => {
@@ -1365,14 +1374,23 @@ def auto_apply_instahyre(
         ctx = launch_context(p, "instahyre", headless=headless)
         page = ctx.new_page()
         try:
-            page.goto("https://www.instahyre.com/candidate/opportunities/", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(3500)
+            search_urls = [
+                "https://www.instahyre.com/candidate/opportunities/",
+                "https://www.instahyre.com/search-jobs/?skills=React",
+                "https://www.instahyre.com/search-jobs/?skills=Next.js",
+                "https://www.instahyre.com/search-jobs/?skills=TypeScript",
+                "https://www.instahyre.com/search-jobs/?skills=Frontend",
+            ]
+            for s_url in search_urls:
+                if applied_count >= max_apply or time.time() >= deadline:
+                    break
+                page.goto(s_url, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(3000)
+                if "login" in page.url.lower():
+                    print("[instahyre-apply] ERROR: Not logged in. Click Connect / Re-login on Instahyre first.")
+                    return applied_count
 
-            if "login" in page.url.lower():
-                print("[instahyre-apply] ERROR: Not logged in. Click Connect / Re-login on Instahyre first.")
-                return 0
-
-            for batch in range(6):
+                for batch in range(4):
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
                 for _ in range(3):
@@ -1477,13 +1495,16 @@ def auto_apply_hirist(
         ctx = launch_context(p, "hirist", headless=headless)
         page = ctx.new_page()
         try:
-            for kw in ["react-jobs", "frontend-jobs", "javascript-jobs"]:
+            for kw in ["reactjs-jobs", "nextjs-jobs", "mern-stack-jobs", "javascript-jobs", "typescript-jobs"]:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
                 search_url = f"https://www.hirist.com/k/{kw}?minexp=0&maxexp=6"
                 print(f"[hirist-apply] Searching: {search_url}")
                 page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(3000)
+                page.wait_for_timeout(2500)
+                for _ in range(3):
+                    page.evaluate("window.scrollBy(0, 900)")
+                    page.wait_for_timeout(500)
 
                 cards = page.locator("a[href*='/j/']").all()
                 print(f"[hirist-apply] Found {len(cards)} jobs for '{kw}' on Hirist.")
