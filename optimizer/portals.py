@@ -211,6 +211,10 @@ def auto_apply_linkedin(
                                 title = lines[0] if lines else "LinkedIn Job"
                                 company = lines[1] if len(lines) > 1 else "Company"
 
+                                key = job_key(title, company)
+                                if key in seen_keys or not is_domain_match(title):
+                                    continue
+
                                 card.scroll_into_view_if_needed()
                                 card.click()
                                 page.wait_for_timeout(1500)
@@ -222,15 +226,11 @@ def auto_apply_linkedin(
                             href = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page.url
 
                             clean_href = norm_url(href)
-                            key = job_key(title, company)
-                            if clean_href in seen_urls or key in seen_keys:
+                            if clean_href in seen_urls:
                                 continue
                             seen_urls.add(clean_href)
                             seen_keys.add(key)
                             mark_seen(href, title, company)
-
-                            if not is_domain_match(title):
-                                continue
 
                             desc_el = page.locator("main").first
                             desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
