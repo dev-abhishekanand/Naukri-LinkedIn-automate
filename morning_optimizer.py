@@ -63,11 +63,15 @@ def _is_domain_match(title: str) -> bool:
 
 
 def _is_exp_allowed(text: str, max_exp: int = 6) -> bool:
-    t = text.lower()
-    for m in re.finditer(r"(\d+)\s*(?:-|to|\+)?\s*(?:\d+)?\s*(?:yrs?|years?)", t):
-        min_y = int(m.group(1))
-        if min_y > max_exp:
-            return False
+    for line in text.splitlines():
+        t = line.lower().strip()
+        if not t or any(bad in t for bad in ("founded", "established", "in business", "years old", "legacy", "industry")):
+            continue
+        if not any(kw in t for kw in ("experience", "exp", "yrs", "years", "minimum", "required")):
+            continue
+        for m in re.finditer(r"(\d+)\s*(?:-|to|\+)?\s*(?:\d+)?\s*(?:yrs?|years?)", t):
+            if int(m.group(1)) > max_exp:
+                return False
     return True
 
 
@@ -590,7 +594,7 @@ def auto_apply_linkedin(
             for loc in locations:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                for role in roles[:3]:
+                for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
@@ -651,6 +655,7 @@ def auto_apply_linkedin(
                         desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
                         if not _is_exp_allowed(desc_text, 6):
+                            print(f"[linkedin-apply] Skipped (exp > 6y): {title}")
                             continue
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
@@ -755,7 +760,7 @@ def auto_apply_naukri(
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
                 loc_slug = loc.strip().lower().replace(" ", "-")
-                for role in roles[:3]:
+                for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     role_slug = role.lower().replace(" ", "-").replace("+", "")
@@ -897,7 +902,7 @@ def auto_apply_linkedin(
             for loc in locations:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                for role in roles[:3]:
+                for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
@@ -958,6 +963,7 @@ def auto_apply_linkedin(
                         desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
                         if not _is_exp_allowed(desc_text, 6):
+                            print(f"[linkedin-apply] Skipped (exp > 6y): {title}")
                             continue
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
@@ -1208,7 +1214,7 @@ def auto_apply_linkedin(
             for loc in locations:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                for role in roles[:3]:
+                for role in roles[:6]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
@@ -1269,6 +1275,7 @@ def auto_apply_linkedin(
                         desc_el = page.locator("main").first
                         desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
                         if not _is_exp_allowed(desc_text, 6):
+                            print(f"[linkedin-apply] Skipped (exp > 6y): {title}")
                             continue
                         score = _score_job(title, desc_text, profile)
                         if score < 3:
