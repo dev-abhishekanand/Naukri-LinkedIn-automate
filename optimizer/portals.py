@@ -216,7 +216,7 @@ def auto_apply_linkedin(
                             page.wait_for_timeout(400)
 
                         cards = page.locator("[componentkey*='job'][role='button']").all()
-                        print(f"[linkedin-apply] Found {len(cards)} jobs for '{role}' in '{loc}'.")
+                        print(f"[linkedin-apply] Found {len(cards)} jobs in '{loc}' (page {start_offset // 25 + 1}).")
 
                         for card in cards:
                             if applied_count >= max_apply or time.time() >= deadline:
