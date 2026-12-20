@@ -1,0 +1,164 @@
+import React from 'react';
+import { JobItem, PORTAL_META, PortalKey, StatusData, TrackerRow } from '../types';
+
+interface OverviewPageProps {
+  status: StatusData | null;
+  totalToday: number;
+  totalManual: number;
+  isRunning: boolean;
+  post: (url: string, body?: any) => void;
+  runPortalApply: (p: PortalKey) => void;
+  onOpenPortal: (p: PortalKey) => void;
+  onOpenSchedule: () => void;
+  getPortalData: (p: PortalKey) => {
+    appliedToday: number;
+    applied: JobItem[];
+    manual: JobItem[];
+    tracker: TrackerRow[];
+  };
+  logsEndRef: React.RefObject<HTMLPreElement>;
+}
+
+export const OverviewPage: React.FC<OverviewPageProps> = ({
+  status,
+  totalToday,
+  totalManual,
+  isRunning,
+  post,
+  runPortalApply,
+  onOpenPortal,
+  onOpenSchedule,
+  getPortalData,
+  logsEndRef,
+}) => (
+  <>
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 className="text-xl font-semibold">Overview & Daily Flow</h1>
+        <p className="text-xs text-slate-400">
+          Track daily volume, trigger individual stages, or jump into any portal workspace.
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <button
+          onClick={() => post('/api/digest/send')}
+          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
+        >
+          Send Digest Now
+        </button>
+        <button
+          disabled={isRunning}
+          onClick={() => post('/api/run')}
+          className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-medium disabled:opacity-50"
+        >
+          {isRunning ? 'Running...' : 'Run Morning Optimizer'}
+        </button>
+      </div>
+    </div>
+
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+        <div className="text-xs text-slate-400">Applied Today</div>
+        <div className="text-2xl font-bold text-emerald-400 mt-1">{totalToday} / 100</div>
+      </div>
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+        <div className="text-xs text-slate-400">Manual Apply Queue</div>
+        <div className="text-2xl font-bold text-amber-400 mt-1">{totalManual}</div>
+      </div>
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+        <div className="text-xs text-slate-400">Pending Questions</div>
+        <div className="text-2xl font-bold text-sky-400 mt-1">{status?.pending_questions?.length ?? 0}</div>
+      </div>
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-slate-400">Auto-Schedule</span>
+          <button onClick={onOpenSchedule} className="text-[11px] text-indigo-400 hover:underline">
+            View Pipeline →
+          </button>
+        </div>
+        <button
+          onClick={() => post('/api/scheduler/toggle')}
+          className={`mt-1.5 px-3 py-1 rounded-lg text-xs font-semibold ${
+            status?.scheduler?.enabled
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+              : 'bg-slate-800 text-slate-400 border border-white/10'
+          }`}
+        >
+          {status?.scheduler?.enabled ? 'ON (8:45 AM IST)' : 'OFF'}
+        </button>
+      </div>
+    </div>
+
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {(['naukri', 'linkedin', 'instahyre', 'hirist'] as PortalKey[]).map((p) => {
+        const d = getPortalData(p);
+        const connected = status?.sessions?.[p];
+        return (
+          <div
+            key={p}
+            className="bg-slate-900/70 border border-white/10 rounded-xl p-4 flex flex-col justify-between gap-4"
+          >
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className={`font-semibold ${PORTAL_META[p].accent}`}>{PORTAL_META[p].name}</span>
+                <span
+                  className={`text-[11px] px-2 py-0.5 rounded-full border ${
+                    connected
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : 'bg-slate-800 text-slate-400 border-white/10'
+                  }`}
+                >
+                  {connected ? 'Connected' : 'Login needed'}
+                </span>
+              </div>
+              <div className="text-xs text-slate-400 flex justify-between">
+                <span>Applied today: <strong className="text-slate-200">{d.appliedToday}/25</strong></span>
+                <span>Manual: <strong className="text-amber-400">{d.manual.length}</strong></span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <button
+                onClick={() => onOpenPortal(p)}
+                className="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium border border-white/10"
+              >
+                Open Workspace →
+              </button>
+              <div className="flex gap-1.5">
+                <button
+                  disabled={isRunning}
+                  onClick={() => runPortalApply(p)}
+                  className="flex-1 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-600 text-xs font-medium disabled:opacity-50"
+                >
+                  Auto-Apply
+                </button>
+                <button
+                  disabled={isRunning}
+                  onClick={() => post(`/api/login/${p}`)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs border border-white/10 disabled:opacity-50"
+                >
+                  Login
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+
+    <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-semibold text-slate-300">Live Activity</span>
+        <span className="text-slate-400">
+          {status?.last_run ? `Last run: ${status.last_run} (exit ${status.last_exit_code})` : 'Idle'}
+        </span>
+      </div>
+      <pre
+        ref={logsEndRef}
+        className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-36 overflow-y-auto whitespace-pre-wrap"
+      >
+        {status?.logs?.length ? status.logs.join('\n') : 'No activity yet.'}
+      </pre>
+    </div>
+  </>
+);

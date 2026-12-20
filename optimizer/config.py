@@ -1,0 +1,87 @@
+import re
+from pathlib import Path
+import yaml
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+SESSIONS_DIR = ROOT_DIR / "sessions"
+SCREENSHOTS_DIR = ROOT_DIR / "screenshots"
+RESUME_SRC = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
+PROFILE_PATH = ROOT_DIR / "profile.yaml"
+
+MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
+APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
+INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
+DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
+
+LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
+LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
+LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+
+INSTAHYRE_MANUAL_PATH = ROOT_DIR / "instahyre_manual_jobs.json"
+INSTAHYRE_APPLIED_PATH = ROOT_DIR / "instahyre_applied_jobs.json"
+INSTAHYRE_TRACKER_PATH = ROOT_DIR / "instahyre_daily_tracker.json"
+
+HIRIST_MANUAL_PATH = ROOT_DIR / "hirist_manual_jobs.json"
+HIRIST_APPLIED_PATH = ROOT_DIR / "hirist_applied_jobs.json"
+HIRIST_TRACKER_PATH = ROOT_DIR / "hirist_daily_tracker.json"
+
+LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
+PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
+SEEN_JOBS_PATH = ROOT_DIR / "seen_jobs.json"
+
+DOMAIN_ALLOWLIST = (
+    "react", "reactjs", "react.js", "next", "nextjs", "next.js",
+    "frontend", "front-end", "front end", "ui developer", "ui engineer", "user interface",
+    "javascript", "js developer", "typescript", "ts developer",
+    "mern", "mean", "node", "nodejs", "node.js", "express",
+    "full stack", "full-stack", "fullstack",
+    "web developer", "web engineer", "software engineer", "software developer",
+    "sde", "product engineer", "application developer",
+    "tailwind", "redux", "graphql", "micro frontend", "micro-frontend",
+)
+
+DOMAIN_BLOCKLIST = (
+    "java ", "spring", ".net", "dotnet", "c#", "python", "golang", "php", "ruby",
+    "android", "ios ", "flutter", "qa ", "testing", "sdet", "devops",
+    "sap ", "aem ", "drupal", "wordpress", "shopify", "salesforce",
+    "data engineer", "ml ", "ai/ml", "principal", "staff", "architect", "manager", "director",
+)
+
+
+def load_profile() -> dict:
+    if not PROFILE_PATH.exists():
+        return {}
+    with open(PROFILE_PATH, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def is_domain_match(title: str) -> bool:
+    t = f" {title.lower()} "
+    if any(b in t for b in DOMAIN_BLOCKLIST):
+        return False
+    return any(a in t for a in DOMAIN_ALLOWLIST)
+
+
+def is_exp_allowed(text: str, max_exp: int = 6) -> bool:
+    for line in text.splitlines():
+        t = line.lower().strip()
+        if not t or any(bad in t for bad in ("founded", "established", "in business", "years old", "legacy", "industry")):
+            continue
+        if not any(kw in t for kw in ("experience", "exp", "yrs", "years", "minimum", "required")):
+            continue
+        for m in re.finditer(r"(\d+)\s*(?:-|to|\+)?\s*(?:\d+)?\s*(?:yrs?|years?)", t):
+            if int(m.group(1)) > max_exp:
+                return False
+    return True
+
+
+def score_job(title: str, snippet: str, profile: dict) -> int:
+    text = f"{title} {snippet}".lower()
+    roles = [r.lower() for r in (profile.get("target_roles") or [])]
+    skills = [s.lower() for s in (profile.get("skills") or [])]
+
+    role_hit = any(r in title.lower() or any(w in title.lower() for w in r.split() if len(w) > 3) for r in roles)
+    matched_skills = sum(1 for s in skills if s in text)
+    skill_score = min(2, round((matched_skills / max(1, min(len(skills), 5))) * 2))
+    score = (3 if role_hit else 1) + skill_score
+    return max(1, min(5, score))

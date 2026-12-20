@@ -1,0 +1,85 @@
+export interface JobItem {
+  title: string;
+  company: string;
+  url: string;
+  posted: string;
+  score?: number;
+  reason?: string;
+  added_at?: string;
+  applied_at?: string;
+}
+
+export interface TrackerRow {
+  date: string;
+  auto_applied: number;
+  manual_applied: number;
+  manual_queued: number;
+  profile_refreshed?: number;
+}
+
+export interface StatusData {
+  is_running: boolean;
+  task: string;
+  logs: string[];
+  last_run: string | null;
+  last_exit_code: number | null;
+  sessions: Record<'naukri' | 'linkedin' | 'instahyre' | 'hirist', boolean>;
+  manual_jobs?: JobItem[];
+  applied_jobs?: JobItem[];
+  applied_today?: number;
+  daily_tracker?: TrackerRow[];
+  naukri_inbox?: Array<{ summary: string; fetched_at: string }>;
+  linkedin_manual_jobs?: JobItem[];
+  linkedin_applied_jobs?: JobItem[];
+  linkedin_applied_today?: number;
+  linkedin_daily_tracker?: TrackerRow[];
+  instahyre_manual_jobs?: JobItem[];
+  instahyre_applied_jobs?: JobItem[];
+  instahyre_applied_today?: number;
+  instahyre_daily_tracker?: TrackerRow[];
+  hirist_manual_jobs?: JobItem[];
+  hirist_applied_jobs?: JobItem[];
+  hirist_applied_today?: number;
+  hirist_daily_tracker?: TrackerRow[];
+  pending_questions?: string[];
+  learned_answers?: Record<string, string>;
+  resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
+  scheduler?: { enabled: boolean; last_slot: string; slots: Array<{ time: string; label: string }> };
+  jobpitch_history?: Array<{
+    company: string;
+    role: string;
+    recruiter_email: string;
+    whatsapp_phone: string;
+    ats_score?: number;
+    stage?: string;
+    created_at: string;
+    result: any;
+  }>;
+  profile: {
+    headline?: string;
+    target_roles?: string[];
+    skills?: string[];
+    experience_years?: number;
+    preferred_locations?: string[];
+    resume_link?: string;
+    linkedin_url?: string;
+    github_url?: string;
+    portfolio_url?: string;
+    gemini_api_key?: string;
+    gmail_user?: string;
+    gmail_app_password?: string;
+    telegram_bot_token?: string;
+    telegram_chat_id?: string;
+  };
+}
+
+export type NavPage = 'overview' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+export type PortalKey = 'naukri' | 'linkedin' | 'instahyre' | 'hirist';
+export type WorkspaceTab = 'manual' | 'applied' | 'tracker' | 'logs' | 'inbox';
+
+export const PORTAL_META: Record<PortalKey, { name: string; accent: string; badge: string }> = {
+  naukri: { name: 'Naukri', accent: 'text-sky-400', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+  linkedin: { name: 'LinkedIn', accent: 'text-blue-400', badge: 'bg-blue-500/15 text-blue-300 border-blue-500/30' },
+  instahyre: { name: 'Instahyre', accent: 'text-purple-400', badge: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
+  hirist: { name: 'Hirist', accent: 'text-cyan-400', badge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
+};
