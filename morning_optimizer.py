@@ -1340,16 +1340,20 @@ def auto_apply_linkedin(
                                 for _ in range(3):
                                     if page.locator("dialog[open], [role='dialog']").count() == 0:
                                         break
-                                    dismiss_btn = page.locator(
-                                        "dialog button:has-text('Done'), dialog button:has-text('Discard'), "
-                                        "dialog button[aria-label='Dismiss'], button[aria-label='Dismiss']"
-                                    ).first
-                                    if dismiss_btn.count() > 0:
-                                        dismiss_btn.click()
-                                        page.wait_for_timeout(500)
-                                    else:
+                                    try:
+                                        top_dlg = page.locator("dialog[open], [role='dialog']").last
+                                        dismiss_btn = top_dlg.locator(
+                                            "button:has-text('Done'), button:has-text('Discard'), button[aria-label='Dismiss']"
+                                        ).first
+                                        if dismiss_btn.count() > 0:
+                                            dismiss_btn.click(timeout=3000)
+                                            page.wait_for_timeout(400)
+                                        else:
+                                            page.keyboard.press("Escape")
+                                            page.wait_for_timeout(400)
+                                    except Exception:
                                         page.keyboard.press("Escape")
-                                        page.wait_for_timeout(500)
+                                        page.wait_for_timeout(400)
 
             print(f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
