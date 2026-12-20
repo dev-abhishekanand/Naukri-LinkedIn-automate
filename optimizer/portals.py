@@ -157,38 +157,53 @@ def auto_apply_linkedin(
     headless: bool = False,
 ) -> int:
     deadline = time.time() + time_limit_minutes * 60
-    roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
-    locations = locations_override or profile.get("preferred_locations") or ["India"]
     tpr_sec = max_age_days * 86400
     applied_count = 0
     seen_urls, seen_keys = load_seen_history([LI_APPLIED_PATH, LI_MANUAL_PATH])
+
+    boolean_queries = [
+        '("React" OR "Frontend" OR "Next.js" OR "TypeScript") NOT ("Java" OR ".NET" OR "Python" OR "Principal" OR "Staff")',
+        '("JavaScript" OR "MERN" OR "Full Stack" OR "UI Developer") NOT ("Java" OR ".NET" OR "PHP" OR "Principal" OR "Staff")',
+        '("React.js" OR "Node.js" OR "Web Developer" OR "Software Engineer") NOT ("Java" OR "Android" OR "iOS" OR "QA")',
+    ]
+    search_locs = ["India", *(locations_override or profile.get("preferred_locations") or ["Bengaluru"])]
 
     print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "linkedin", headless=headless)
         page = ctx.new_page()
         try:
-            for loc in locations:
+            for loc in search_locs:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                for role in roles[:6]:
+                for bq in boolean_queries:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
-                    for start_offset in (0, 25):
+                    for start_offset in (0, 25, 50, 75):
                         if applied_count >= max_apply or time.time() >= deadline:
                             break
                         wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
                         search_url = (
-                            f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(role)}"
-                            f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&start={start_offset}{wt}"
+                            f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(bq)}"
+                            f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&f_E=2%2C3%2C4&sortBy=DD&start={start_offset}{wt}"
                         )
-                        print(f"[linkedin-apply] Searching: {role} in {loc} (page {start_offset // 25 + 1})...")
+                        print(f"[linkedin-apply] Searching Boolean query in {loc} (page {start_offset // 25 + 1})...")
                         page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                         try:
                             page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
                         except Exception:
-                            print(f"[linkedin-apply] No job cards rendered for '{role}' in '{loc}'.")
+                            print(f"[linkedin-apply] No job cards rendered in '{loc}'.")
                             break
+
+                        # Ensure Easy Apply filter pill is active if /jobs/search-results/ dropped f_AL=true
+                        ea_pill = page.locator("button[aria-label*='Easy Apply filter'], button:has-text('Easy Apply'):not([aria-pressed='true'])").first
+                        if ea_pill.count() > 0 and ea_pill.is_visible():
+                            try:
+                                if ea_pill.get_attribute("aria-pressed") != "true":
+                                    ea_pill.click()
+                                    page.wait_for_timeout(1500)
+                            except Exception:
+                                pass
 
                         for _ in range(4):
                             page.evaluate("""() => {
