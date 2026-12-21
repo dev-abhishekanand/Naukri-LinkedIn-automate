@@ -90,6 +90,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </span>
           </button>
 
+          <button
+            onClick={() => setPage('freelance')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
+              page === 'freelance' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <span>Freelance Hub</span>
+            <span className="text-[11px] opacity-85">
+              {status?.freelance_leads?.length ?? 0}
+            </span>
+          </button>
+
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
             Portals
           </div>

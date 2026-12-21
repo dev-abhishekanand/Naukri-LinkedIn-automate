@@ -34,6 +34,11 @@ OFFERS_PATH = DATA_DIR / "offers.json"
 ATS_WATCHLIST_PATH = DATA_DIR / "ats_watchlist.json"
 ATS_JOBS_PATH = DATA_DIR / "ats_radar_jobs.json"
 CONTACTS_PATH = DATA_DIR / "contacts.json"
+FREELANCE_LEADS_PATH = DATA_DIR / "freelance_leads.json"
+FREELANCE_TASKS_PATH = DATA_DIR / "freelance_tasks.json"
+FREELANCE_CHANNELS_PATH = DATA_DIR / "freelance_channels.json"
+FREELANCE_PORTFOLIO_PATH = DATA_DIR / "freelance_portfolio.json"
+FREELANCE_REMOTE_PATH = DATA_DIR / "freelance_remote_jobs.json"
 SCHEDULER_STATE_PATH = DATA_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
@@ -1163,6 +1168,333 @@ def compute_system_analyzer(snapshot: dict) -> dict:
     }
 
 
+def load_freelance_portfolio() -> dict:
+    if FREELANCE_PORTFOLIO_PATH.exists():
+        try:
+            return json.loads(FREELANCE_PORTFOLIO_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    prof = load_profile()
+    pf = {
+        "name": "Abhishek Anand",
+        "tagline": "Frontend & Full-Stack Freelance Engineer — React.js, Next.js, TypeScript & Node.js",
+        "bio": "I help startups and founders ship fast, responsive web apps, SaaS dashboards, and high-converting landing pages with clean code and strong Core Web Vitals.",
+        "email": _get_env_or_profile("gmail_user", "GMAIL_USER") or "hello@abhishekanand.dev",
+        "telegram": "",
+        "github": prof.get("github_url") or "",
+        "linkedin": prof.get("linkedin_url") or "",
+        "offers": [
+            {
+                "title": "Startup Landing Page / Marketing Site",
+                "timeline": "4–6 Days",
+                "deliverables": "Next.js + Tailwind CSS, mobile-first UI, SEO meta, 95+ Lighthouse score, Vercel deploy.",
+            },
+            {
+                "title": "SaaS / Admin Dashboard MVP",
+                "timeline": "10–14 Days",
+                "deliverables": "React / TypeScript UI, Auth, REST/GraphQL APIs, Node.js/Postgres, responsive tables & charts.",
+            },
+            {
+                "title": "UI Performance & Bug Rescue",
+                "timeline": "2–4 Days",
+                "deliverables": "Fix slow renders, bundle size, Core Web Vitals (LCP/INP), mobile responsiveness & TypeScript errors.",
+            },
+        ],
+        "projects": [
+            {
+                "name": "Job Command OS (Full-Stack Automation)",
+                "stack": "React, TypeScript, Tailwind, Python, Playwright",
+                "impact": "Built an end-to-end CRM, Gmail parser, and multi-portal automation dashboard with real-time analytics.",
+            },
+            {
+                "name": "High-Speed SaaS Analytics Dashboard",
+                "stack": "Next.js, React, Redux, REST APIs",
+                "impact": "Reduced page load and LCP below 1.5s via code-splitting, memoization, and API caching.",
+            },
+            {
+                "name": "Responsive E-Commerce Storefront",
+                "stack": "React.js, TypeScript, Tailwind CSS, Node.js",
+                "impact": "Shipped modular design system, cart/checkout flow, and mobile-first UX.",
+            },
+        ],
+    }
+    FREELANCE_PORTFOLIO_PATH.write_text(json.dumps(pf, indent=2), encoding="utf-8")
+    return pf
+
+
+def render_portfolio_html(pf: dict) -> str:
+    import html
+    esc = lambda v: html.escape(str(v or ""))
+    offers_html = "".join(
+        f'<div class="card"><h3>{esc(o.get("title"))}</h3><div class="meta">{esc(o.get("timeline"))}</div><p>{esc(o.get("deliverables"))}</p></div>'
+        for o in (pf.get("offers") or [])
+    )
+    proj_html = "".join(
+        f'<div class="card"><h3>{esc(p.get("name"))}</h3><div class="meta">{esc(p.get("stack"))}</div><p>{esc(p.get("impact"))}</p></div>'
+        for p in (pf.get("projects") or [])
+    )
+    links = []
+    if pf.get("email"):
+        links.append(f'<a class="btn primary" href="mailto:{esc(pf["email"])}">Email Me</a>')
+    if pf.get("telegram"):
+        links.append(f'<a class="btn" href="https://t.me/{esc(pf["telegram"].lstrip("@"))}" target="_blank">Telegram</a>')
+    if pf.get("github"):
+        links.append(f'<a class="btn" href="{esc(pf["github"])}" target="_blank">GitHub</a>')
+    if pf.get("linkedin"):
+        links.append(f'<a class="btn" href="{esc(pf["linkedin"])}" target="_blank">LinkedIn</a>')
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>{esc(pf.get("name"))} — Freelance Portfolio</title>
+<style>
+body{{margin:0;font-family:system-ui,-apple-system,sans-serif;background:#020617;color:#e2e8f0;line-height:1.6}}
+.wrap{{max-width:960px;margin:0 auto;padding:48px 20px}}
+h1{{font-size:2.1rem;margin:0 0 8px;color:#fff}} h2{{font-size:1.25rem;margin:36px 0 14px;color:#c7d2fe}}
+h3{{font-size:1rem;margin:0 0 6px;color:#fff}} .sub{{color:#94a3b8;font-size:1rem;margin-bottom:16px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}}
+.card{{background:#0f172a;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px}}
+.meta{{font-size:.78rem;color:#34d399;font-weight:600;margin-bottom:8px}}
+.cta{{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}}
+.btn{{padding:9px 16px;border-radius:10px;background:#1e293b;color:#e2e8f0;text-decoration:none;font-size:.85rem;font-weight:600;border:1px solid rgba(255,255,255,.1)}}
+.btn.primary{{background:#4f46e5;color:#fff;border:none}}
+</style></head><body><div class="wrap">
+<h1>{esc(pf.get("name"))}</h1>
+<div class="sub">{esc(pf.get("tagline"))}</div>
+<p>{esc(pf.get("bio"))}</p>
+<div class="cta">{"".join(links)}</div>
+<h2>How I Can Help You Ship</h2><div class="grid">{offers_html}</div>
+<h2>Selected Work</h2><div class="grid">{proj_html}</div>
+</div></body></html>"""
+
+
+def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram", client_handle: str = "") -> dict:
+    import re
+    import urllib.request
+
+    pf = load_freelance_portfolio()
+    handle_m = re.search(r"@[A-Za-z0-9_]{3,}", raw_text or "")
+    email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", raw_text or "")
+    found_handle = (client_handle or (handle_m.group(0) if handle_m else "") or (email_m.group(0) if email_m else "")).strip()
+
+    prompt = (
+        "You are an expert Freelance Sales Strategist helping a React/Next.js/TypeScript/Node.js developer win their FIRST clients "
+        "(Month 1 priority: getting clients & fast replies, flexible pricing). Analyze this freelance opportunity and return ONLY valid JSON with keys: "
+        "client_name, contact_handle, project_title, tech_stack (array), budget_hint, fit_score (1-5 integer), "
+        "red_flags (array of strings, empty if none), summary (1-2 sentences), "
+        "telegram_dm (short 3-4 line high-converting DM offering a quick starter milestone/demo + flexible budget), "
+        "email_subject, email_body, followup_dm (polite 24h bump), "
+        "suggested_tasks (array of 3 concrete coding tasks to deliver this project)."
+    )
+
+    parsed = None
+    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY")
+    if groq_key:
+        try:
+            req_body = json.dumps({
+                "model": "llama-3.3-70b-versatile",
+                "messages": [{"role": "user", "content": f"{prompt}\n\nChannel: {channel_name}\nPost:\n{raw_text[:3000]}"}],
+                "response_format": {"type": "json_object"},
+                "temperature": 0.3,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=req_body,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {groq_key}", "User-Agent": "JobPitchAI/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            parsed = json.loads(data["choices"][0]["message"]["content"])
+        except Exception:
+            parsed = None
+
+    if not isinstance(parsed, dict):
+        low = (raw_text or "").lower()
+        tech = [t for t in ("React", "Next.js", "TypeScript", "Node.js", "Tailwind", "JavaScript", "Full Stack") if t.lower() in low]
+        fit = min(5, max(2, 2 + len(tech)))
+        flags = []
+        if "equity" in low or "unpaid" in low or "free" in low:
+            flags.append("Unpaid / equity-only mention")
+        title_line = (raw_text or "").strip().splitlines()[0][:65] if raw_text.strip() else "Web Development Gig"
+        parsed = {
+            "client_name": found_handle or "Client",
+            "contact_handle": found_handle,
+            "project_title": title_line,
+            "tech_stack": tech or ["React.js", "Next.js", "TypeScript"],
+            "budget_hint": "Flexible / Discuss",
+            "fit_score": fit,
+            "red_flags": flags,
+            "summary": (raw_text or "")[:200].replace("\n", " ").strip(),
+            "telegram_dm": (
+                f"Hi! Saw your post for {title_line}. I'm a React/Next.js & TypeScript developer (3.5+ yrs exp) and can start today. "
+                f"I'm flexible on budget for my first milestone and happy to build a quick starter preview first. Can we connect for 5 mins?"
+            ),
+            "email_subject": f"Re: {title_line} — React / Next.js Developer (Ready to Start Today)",
+            "email_body": (
+                f"Hi,\n\nI saw your requirement for {title_line}. I specialize in React.js, Next.js, TypeScript, and Node.js.\n"
+                f"I can start immediately and keep pricing flexible around a small first milestone so you can validate my work quickly.\n\n"
+                f"Portfolio / GitHub: {pf.get('github') or pf.get('linkedin')}\nBest,\n{pf.get('name', 'Abhishek Anand')}"
+            ),
+            "followup_dm": f"Hi! Just bumping my message on {title_line} — happy to share a quick demo or start with a small milestone today.",
+            "suggested_tasks": [
+                f"Setup repo & project scaffold for {title_line}",
+                "Build core responsive UI components & pages",
+                "Integrate APIs, test edge cases & deploy staging link",
+            ],
+        }
+
+    lead = {
+        "id": f"fl_{int(datetime.now().timestamp() * 1000)}",
+        "channel": channel_name,
+        "stage": "New Lead",
+        "client_name": parsed.get("client_name") or found_handle or "Client",
+        "contact_handle": parsed.get("contact_handle") or found_handle,
+        "project_title": parsed.get("project_title") or "Freelance Project",
+        "tech_stack": parsed.get("tech_stack") or [],
+        "budget_hint": parsed.get("budget_hint") or "Flexible",
+        "fit_score": int(parsed.get("fit_score") or 4),
+        "red_flags": parsed.get("red_flags") or [],
+        "summary": parsed.get("summary") or "",
+        "telegram_dm": parsed.get("telegram_dm") or "",
+        "email_subject": parsed.get("email_subject") or "",
+        "email_body": parsed.get("email_body") or "",
+        "followup_dm": parsed.get("followup_dm") or "",
+        "suggested_tasks": parsed.get("suggested_tasks") or [],
+        "raw_text": (raw_text or "")[:1500],
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    leads = load_json_list(FREELANCE_LEADS_PATH)
+    leads.insert(0, lead)
+    FREELANCE_LEADS_PATH.write_text(json.dumps(leads[:200], indent=2), encoding="utf-8")
+    return lead
+
+
+def scan_telegram_channels() -> dict:
+    api_id = _get_env_or_profile("tg_api_id", "TG_API_ID")
+    api_hash = _get_env_or_profile("tg_api_hash", "TG_API_HASH")
+    if not api_id or not api_hash:
+        return {
+            "ok": False,
+            "needs_setup": True,
+            "error": "Add TG_API_ID and TG_API_HASH (from my.telegram.org) to .env to auto-scan your Telegram channels. Paste/Import leads works immediately!",
+        }
+    try:
+        from telethon.sync import TelegramClient
+    except ImportError:
+        return {
+            "ok": False,
+            "needs_setup": True,
+            "error": "Telethon not installed. Run `pip install telethon` to enable live Telegram channel scanning.",
+        }
+
+    channels = load_json_list(FREELANCE_CHANNELS_PATH)
+    if not channels:
+        return {"ok": False, "error": "Add at least one Telegram channel username (e.g. @freelance_jobs) first."}
+
+    SESSIONS_DIR.mkdir(exist_ok=True)
+    session_path = str(SESSIONS_DIR / "telegram")
+    existing = load_json_list(FREELANCE_LEADS_PATH)
+    seen_sigs = {x.get("raw_text", "")[:120] for x in existing}
+    keywords = ("react", "next", "frontend", "front-end", "typescript", "javascript", "node", "web dev", "website", "landing page", "full stack", "fullstack", "ui")
+    added = 0
+
+    with TelegramClient(session_path, int(api_id), api_hash) as client:
+        if not client.is_user_authorized():
+            return {"ok": False, "needs_setup": True, "error": "Telegram user session not authorized yet. Run one-time OTP login for sessions/telegram."}
+        for ch in channels:
+            uname = (ch.get("username") or "").strip()
+            if not uname:
+                continue
+            for msg in client.iter_messages(uname, limit=20):
+                txt = (msg.message or "").strip()
+                if not txt or len(txt) < 30 or txt[:120] in seen_sigs:
+                    continue
+                if any(k in txt.lower() for k in keywords):
+                    seen_sigs.add(txt[:120])
+                    analyze_freelance_lead(txt, uname)
+                    added += 1
+    return {"ok": True, "added": added, "freelance_leads": load_json_list(FREELANCE_LEADS_PATH)}
+
+
+def scan_remote_freelance_boards() -> dict:
+    import urllib.request
+    import xml.etree.ElementTree as ET
+
+    role_kw = ("react", "next", "frontend", "front-end", "typescript", "javascript", "node", "full stack", "fullstack", "web developer", "ui engineer", "contract", "freelance")
+    results: list[dict] = []
+    errors: list[str] = []
+
+    # 1. Remotive public API
+    try:
+        req = urllib.request.Request("https://remotive.com/api/remote-jobs?category=software-dev&limit=60", headers={"User-Agent": "JobCommand/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        for j in (data.get("jobs") or []):
+            title = j.get("title") or ""
+            tags = " ".join(j.get("tags") or [])
+            if any(k in f"{title} {tags}".lower() for k in role_kw):
+                results.append({
+                    "id": f"rem_{j.get('id')}",
+                    "source": "Remotive",
+                    "company": j.get("company_name") or "Remote Startup",
+                    "title": title,
+                    "job_type": j.get("job_type") or "Contract / Remote",
+                    "location": j.get("candidate_required_location") or "Worldwide",
+                    "url": j.get("url") or "",
+                    "posted_at": (j.get("publication_date") or "")[:10],
+                })
+    except Exception as exc:
+        errors.append(f"Remotive: {exc}")
+
+    # 2. RemoteOK public API
+    try:
+        req = urllib.request.Request("https://remoteok.com/api?tag=react", headers={"User-Agent": "JobCommand/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            rows = json.loads(resp.read().decode("utf-8"))
+        for j in rows[1:40]:
+            if not isinstance(j, dict):
+                continue
+            title = j.get("position") or ""
+            if any(k in f"{title} {' '.join(j.get('tags') or [])}".lower() for k in role_kw):
+                results.append({
+                    "id": f"rok_{j.get('id')}",
+                    "source": "RemoteOK",
+                    "company": j.get("company") or "Remote Co",
+                    "title": title,
+                    "job_type": "Remote / Contract",
+                    "location": j.get("location") or "Remote",
+                    "url": j.get("url") or "",
+                    "posted_at": (j.get("date") or "")[:10],
+                })
+    except Exception as exc:
+        errors.append(f"RemoteOK: {exc}")
+
+    # 3. WeWorkRemotely RSS
+    try:
+        req = urllib.request.Request("https://weworkremotely.com/categories/remote-programming-jobs.rss", headers={"User-Agent": "JobCommand/1.0"})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            root = ET.fromstring(resp.read().decode("utf-8", errors="replace"))
+        for item in root.findall("./channel/item")[:40]:
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            if any(k in title.lower() for k in role_kw):
+                parts = [p.strip() for p in title.split(":", 1)]
+                results.append({
+                    "id": f"wwr_{abs(hash(link)) % 10000000}",
+                    "source": "WeWorkRemotely",
+                    "company": parts[0] if len(parts) > 1 else "Remote Co",
+                    "title": parts[1] if len(parts) > 1 else title,
+                    "job_type": "Remote / Contract",
+                    "location": "Remote",
+                    "url": link,
+                    "posted_at": datetime.now().strftime("%Y-%m-%d"),
+                })
+    except Exception as exc:
+        errors.append(f"WeWorkRemotely: {exc}")
+
+    FREELANCE_REMOTE_PATH.write_text(json.dumps(results[:150], indent=2), encoding="utf-8")
+    return {"ok": True, "matched_count": len(results), "jobs": results[:150], "errors": errors}
+
+
 DEFAULT_ATS_WATCHLIST = [
     {"id": "gh_razorpay", "name": "Razorpay", "ats_type": "greenhouse", "slug": "razorpaysoftwareprivatelimited"},
     {"id": "lv_meesho", "name": "Meesho", "ats_type": "lever", "slug": "meesho"},
@@ -1805,7 +2137,24 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["daily_focus"] = compute_daily_focus(snapshot["interviews"], crm_items, snapshot["manual_jobs"])
             snapshot["health_check"] = run_session_health_check()
             snapshot["system_analyzer"] = compute_system_analyzer(snapshot)
+            snapshot["freelance_leads"] = load_json_list(FREELANCE_LEADS_PATH)
+            snapshot["freelance_tasks"] = load_json_list(FREELANCE_TASKS_PATH)
+            snapshot["freelance_channels"] = load_json_list(FREELANCE_CHANNELS_PATH)
+            snapshot["freelance_portfolio"] = load_freelance_portfolio()
+            snapshot["freelance_remote_jobs"] = load_json_list(FREELANCE_REMOTE_PATH)
+            snapshot["telegram_ready"] = bool(_get_env_or_profile("tg_api_id", "TG_API_ID") and _get_env_or_profile("tg_api_hash", "TG_API_HASH"))
             self._send_json(snapshot)
+            return
+
+        if path == "/portfolio":
+            html_doc = render_portfolio_html(load_freelance_portfolio()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            if "download=1" in (urlparse(self.path).query or ""):
+                self.send_header("Content-Disposition", 'attachment; filename="portfolio.html"')
+            self.send_header("Content-Length", str(len(html_doc)))
+            self.end_headers()
+            self.wfile.write(html_doc)
             return
 
         if path == "/api/backup":
@@ -2393,6 +2742,151 @@ class Handler(BaseHTTPRequestHandler):
             contacts = [c for c in load_json_list(CONTACTS_PATH) if c.get("id") != cid]
             CONTACTS_PATH.write_text(json.dumps(contacts, indent=2), encoding="utf-8")
             self._send_json({"ok": True, "contacts": contacts})
+            return
+
+        if path == "/api/freelance/analyze":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            lead = analyze_freelance_lead(
+                payload.get("raw_text", ""),
+                payload.get("channel", "Telegram / Direct"),
+                payload.get("contact_handle", ""),
+            )
+            self._send_json({"ok": True, "lead": lead, "freelance_leads": load_json_list(FREELANCE_LEADS_PATH)})
+            return
+
+        if path == "/api/freelance/leads/update":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            lid = payload.get("id", "")
+            leads = load_json_list(FREELANCE_LEADS_PATH)
+            for l in leads:
+                if l.get("id") == lid:
+                    if "stage" in payload:
+                        l["stage"] = payload["stage"]
+                    break
+            FREELANCE_LEADS_PATH.write_text(json.dumps(leads, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_leads": leads})
+            return
+
+        if path == "/api/freelance/leads/win":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            lid = payload.get("id", "")
+            leads = load_json_list(FREELANCE_LEADS_PATH)
+            tasks = load_json_list(FREELANCE_TASKS_PATH)
+            for l in leads:
+                if l.get("id") == lid:
+                    l["stage"] = "Won"
+                    for idx, t in enumerate(l.get("suggested_tasks") or [f"Deliver {l.get('project_title', 'project')}"]):
+                        tasks.insert(0, {
+                            "id": f"ft_{int(datetime.now().timestamp() * 1000)}_{idx}",
+                            "project": l.get("project_title") or l.get("client_name"),
+                            "client": l.get("client_name") or "Client",
+                            "title": t,
+                            "done": False,
+                            "created_at": datetime.now().strftime("%Y-%m-%d"),
+                        })
+                    break
+            FREELANCE_LEADS_PATH.write_text(json.dumps(leads, indent=2), encoding="utf-8")
+            FREELANCE_TASKS_PATH.write_text(json.dumps(tasks[:200], indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_leads": leads, "freelance_tasks": tasks})
+            return
+
+        if path == "/api/freelance/leads/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            lid = payload.get("id", "")
+            leads = [l for l in load_json_list(FREELANCE_LEADS_PATH) if l.get("id") != lid]
+            FREELANCE_LEADS_PATH.write_text(json.dumps(leads, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_leads": leads})
+            return
+
+        if path == "/api/freelance/tasks/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            tasks = load_json_list(FREELANCE_TASKS_PATH)
+            tasks.insert(0, {
+                "id": f"ft_{int(datetime.now().timestamp() * 1000)}",
+                "project": (payload.get("project") or "Client Project").strip(),
+                "client": (payload.get("client") or "Client").strip(),
+                "title": (payload.get("title") or "").strip(),
+                "done": False,
+                "created_at": datetime.now().strftime("%Y-%m-%d"),
+            })
+            FREELANCE_TASKS_PATH.write_text(json.dumps(tasks[:200], indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_tasks": tasks})
+            return
+
+        if path == "/api/freelance/tasks/toggle":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            tid = payload.get("id", "")
+            tasks = load_json_list(FREELANCE_TASKS_PATH)
+            for t in tasks:
+                if t.get("id") == tid:
+                    t["done"] = not bool(t.get("done"))
+                    break
+            FREELANCE_TASKS_PATH.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_tasks": tasks})
+            return
+
+        if path == "/api/freelance/tasks/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            tid = payload.get("id", "")
+            tasks = [t for t in load_json_list(FREELANCE_TASKS_PATH) if t.get("id") != tid]
+            FREELANCE_TASKS_PATH.write_text(json.dumps(tasks, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_tasks": tasks})
+            return
+
+        if path == "/api/freelance/portfolio/save":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            cur = load_freelance_portfolio()
+            for k in ("name", "tagline", "bio", "email", "telegram", "github", "linkedin", "offers", "projects"):
+                if k in payload:
+                    cur[k] = payload[k]
+            FREELANCE_PORTFOLIO_PATH.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_portfolio": cur})
+            return
+
+        if path == "/api/freelance/channels/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            chs = load_json_list(FREELANCE_CHANNELS_PATH)
+            chs.append({"id": f"ch_{int(datetime.now().timestamp() * 1000)}", "username": (payload.get("username") or "").strip()})
+            FREELANCE_CHANNELS_PATH.write_text(json.dumps(chs, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_channels": chs})
+            return
+
+        if path == "/api/freelance/channels/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            cid = payload.get("id", "")
+            chs = [c for c in load_json_list(FREELANCE_CHANNELS_PATH) if c.get("id") != cid]
+            FREELANCE_CHANNELS_PATH.write_text(json.dumps(chs, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "freelance_channels": chs})
+            return
+
+        if path == "/api/freelance/telegram/scan":
+            res = scan_telegram_channels()
+            self._send_json(res, 200 if res.get("ok") else 400)
+            return
+
+        if path == "/api/freelance/remote/scan":
+            res = scan_remote_freelance_boards()
+            self._send_json(res)
             return
 
         self._send_json({"error": "Not found"}, 404)
