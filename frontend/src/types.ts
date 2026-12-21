@@ -137,9 +137,11 @@ export type NavPage = 'overview' | 'analyzer' | 'interviews' | 'pipeline' | 'fre
 export interface FreelanceLead {
   id: string;
   channel: string;
+  opportunity_type?: 'Freelance' | 'Remote Job' | 'Onsite / Hybrid';
   stage: string;
   client_name: string;
   contact_handle: string;
+  apply_url?: string;
   project_title: string;
   tech_stack: string[];
   budget_hint: string;

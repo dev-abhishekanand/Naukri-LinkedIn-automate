@@ -1266,14 +1266,24 @@ h3{{font-size:1rem;margin:0 0 6px;color:#fff}} .sub{{color:#94a3b8;font-size:1re
 </div></body></html>"""
 
 
-def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram", client_handle: str = "") -> dict:
+def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram", client_handle: str = "", use_ai: bool = True) -> dict:
     import re
     import urllib.request
 
     pf = load_freelance_portfolio()
     handle_m = re.search(r"@[A-Za-z0-9_]{3,}", raw_text or "")
     email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", raw_text or "")
+    url_m = re.search(r"https?://[^\s<>\"'\)\]]+", raw_text or "")
+    apply_url = url_m.group(0).rstrip(".,;:!?") if url_m else ""
     found_handle = (client_handle or (handle_m.group(0) if handle_m else "") or (email_m.group(0) if email_m else "")).strip()
+
+    low_all = (raw_text or "").lower()
+    if any(k in low_all for k in ("freelance", "gig", "contract", "budget", "hourly", "project basis", "outsource")) or "freelance" in channel_name.lower() or "outsource" in channel_name.lower():
+        opp_type = "Freelance"
+    elif any(k in low_all for k in ("onsite", "on-site", "hybrid", "wfo", "bangalore", "bengaluru", "hyderabad", "pune", "mumbai", "noida", "gurugram", "chennai")):
+        opp_type = "Onsite / Hybrid"
+    else:
+        opp_type = "Remote Job"
 
     prompt = (
         "You are an expert Freelance Sales Strategist helping a React/Next.js/TypeScript/Node.js developer win their FIRST clients "
@@ -1286,7 +1296,7 @@ def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram
     )
 
     parsed = None
-    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY")
+    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY") if use_ai else ""
     if groq_key:
         try:
             req_body = json.dumps({
@@ -1314,7 +1324,8 @@ def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram
         flags = []
         if "equity" in low or "unpaid" in low or "free" in low:
             flags.append("Unpaid / equity-only mention")
-        title_line = (raw_text or "").strip().splitlines()[0][:65] if raw_text.strip() else "Web Development Gig"
+        lines = [ln.strip() for ln in (raw_text or "").splitlines() if ln.strip() and not ln.lower().startswith("published time:")]
+        title_line = lines[0][:70] if lines else "Web Development Opportunity"
         parsed = {
             "client_name": found_handle or "Client",
             "contact_handle": found_handle,
@@ -1345,9 +1356,11 @@ def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram
     lead = {
         "id": f"fl_{int(datetime.now().timestamp() * 1000)}",
         "channel": channel_name,
+        "opportunity_type": opp_type,
         "stage": "New Lead",
         "client_name": parsed.get("client_name") or found_handle or "Client",
         "contact_handle": parsed.get("contact_handle") or found_handle,
+        "apply_url": apply_url,
         "project_title": parsed.get("project_title") or "Freelance Project",
         "tech_stack": parsed.get("tech_stack") or [],
         "budget_hint": parsed.get("budget_hint") or "Flexible",
@@ -1399,6 +1412,7 @@ def scan_telegram_channels() -> dict:
     keywords = ("react", "next", "frontend", "front-end", "typescript", "javascript", "node", "web dev", "website", "landing page", "full stack", "fullstack", "ui")
     added = 0
 
+    cutoff_dt = datetime.now(timezone.utc) - timedelta(days=7)
     client = TelegramClient(session_path, int(api_id), api_hash)
     client.connect()
     try:
@@ -1408,14 +1422,20 @@ def scan_telegram_channels() -> dict:
             uname = (ch.get("username") or "").strip()
             if not uname:
                 continue
-            for msg in client.iter_messages(uname, limit=20):
-                txt = (msg.message or "").strip()
-                if not txt or len(txt) < 30 or txt[:120] in seen_sigs:
-                    continue
-                if any(k in txt.lower() for k in keywords):
-                    seen_sigs.add(txt[:120])
-                    analyze_freelance_lead(txt, uname)
-                    added += 1
+            target_entity = int(uname) if uname.lstrip("-").isdigit() else uname
+            try:
+                for msg in client.iter_messages(target_entity, limit=15):
+                    if msg.date and msg.date.replace(tzinfo=timezone.utc) < cutoff_dt:
+                        break
+                    txt = (msg.message or "").strip()
+                    if not txt or len(txt) < 30 or txt[:120] in seen_sigs:
+                        continue
+                    if any(k in txt.lower() for k in keywords):
+                        seen_sigs.add(txt[:120])
+                        analyze_freelance_lead(txt, uname, use_ai=False)
+                        added += 1
+            except Exception:
+                continue
     finally:
         client.disconnect()
     return {"ok": True, "added": added, "freelance_leads": load_json_list(FREELANCE_LEADS_PATH)}
@@ -1982,7 +2002,7 @@ def run_mock_interview_turn(company: str, role: str, mode: str, history: list[di
     )
 
     parsed = None
-    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY")
+    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY") if use_ai else ""
     if groq_key:
         try:
             req_body = json.dumps({

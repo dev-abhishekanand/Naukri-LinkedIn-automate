@@ -25,6 +25,7 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
   copyText,
 }) => {
   const [tab, setTab] = useState<'leads' | 'remote' | 'tasks' | 'portfolio' | 'telegram'>('leads');
+  const [oppFilter, setOppFilter] = useState<'All' | 'Freelance' | 'Remote Job' | 'Onsite / Hybrid'>('All');
   const [remoteScanning, setRemoteScanning] = useState(false);
   const [rawPost, setRawPost] = useState('');
   const [channelSrc, setChannelSrc] = useState('Telegram Channel');
@@ -362,12 +363,26 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
           </form>
 
           <div className="lg:col-span-7 space-y-3 text-xs">
-            {leads.length === 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {(['All', 'Freelance', 'Remote Job', 'Onsite / Hybrid'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setOppFilter(f)}
+                  className={`px-2.5 py-1 rounded-lg border ${oppFilter === f ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-slate-900 border-white/10 text-slate-400'}`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+            {leads.filter((l) => oppFilter === 'All' || (l.opportunity_type || 'Remote Job') === oppFilter).length === 0 ? (
               <div className="bg-slate-900/50 border border-white/10 rounded-xl p-8 text-center text-slate-400">
                 Paste a Telegram gig post on the left (or click <strong>Scan Telegram</strong>) to score it and generate instant client outreach.
               </div>
             ) : (
-              leads.map((l) => (
+              leads
+                .filter((l) => oppFilter === 'All' || (l.opportunity_type || 'Remote Job') === oppFilter)
+                .map((l) => (
                 <div key={l.id} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -376,6 +391,11 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                         <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
                           {l.fit_score}/5 ★
                         </span>
+                        {l.opportunity_type && (
+                          <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[10px] font-medium">
+                            {l.opportunity_type}
+                          </span>
+                        )}
                         <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">{l.channel}</span>
                       </div>
                       <div className="text-slate-400 mt-0.5">
@@ -431,6 +451,11 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                   </div>
 
                   <div className="flex flex-wrap gap-2">
+                    {l.apply_url && (
+                      <a href={l.apply_url} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+                        Open Apply Link ↗
+                      </a>
+                    )}
                     <button
                       onClick={() => copyText('Email Pitch', `Subject: ${l.email_subject}\n\n${l.email_body}`)}
                       className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700"
