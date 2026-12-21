@@ -113,3 +113,13 @@ resume_meta.json
 jobpitch_history.json
 seen_jobs.json
 scheduler_state.json
+interviews.json
+interview_scan_meta.json
+crm_overrides.json
+crm_custom_jobs.json
+ats_watchlist.json
+ats_radar_jobs.json
+contacts.json
+offers.json
+resume_variants.json
+resumes/
