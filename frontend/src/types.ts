@@ -55,6 +55,8 @@ export interface StatusData {
     created_at: string;
     result: any;
   }>;
+  interviews?: InterviewItem[];
+  interview_scan_meta?: InterviewScanMeta;
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -73,7 +75,35 @@ export interface StatusData {
   };
 }
 
-export type NavPage = 'overview' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+export type NavPage = 'overview' | 'interviews' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+
+export interface InterviewItem {
+  id: string;
+  message_id?: string;
+  category: 'interview' | 'assessment' | 'reply' | 'rejection';
+  status: 'Upcoming' | 'Pending' | 'Completed' | 'Offer' | 'Rejected' | 'Archived';
+  company: string;
+  role: string;
+  round: string;
+  scheduled_at: string;
+  meeting_url: string;
+  assessment_url: string;
+  sender_name: string;
+  sender_email: string;
+  subject: string;
+  summary: string;
+  notes: string;
+  source: 'gmail' | 'manual';
+  received_at: string;
+  created_at: string;
+}
+
+export interface InterviewScanMeta {
+  last_scan: string | null;
+  scanned_count: number;
+  new_found: number;
+  error?: string;
+}
 export type PortalKey = 'naukri' | 'linkedin' | 'instahyre' | 'hirist';
 export type WorkspaceTab = 'manual' | 'applied' | 'tracker' | 'logs' | 'inbox';
 

@@ -4,6 +4,7 @@ import { Sidebar } from './components/Sidebar';
 import { OverviewPage } from './components/OverviewPage';
 import { PortalWorkspace } from './components/PortalWorkspace';
 import { JobPitchPage } from './components/JobPitchPage';
+import { InterviewsPage } from './components/InterviewsPage';
 import { ProfilePage } from './components/ProfilePage';
 
 export default function App() {
@@ -255,6 +256,21 @@ export default function App() {
             onOpenSchedule={() => setScheduleOpen(true)}
             getPortalData={getPortalData}
             logsEndRef={logsEndRef}
+          />
+        )}
+
+        {page === 'interviews' && (
+          <InterviewsPage
+            interviews={status?.interviews || []}
+            scanMeta={status?.interview_scan_meta}
+            onRefresh={fetchStatus}
+            onOpenPitch={(company, role, contextText) => {
+              setJdText(contextText);
+              setTplCompany(company);
+              setTplRole(role);
+              setJpTab('analyzer');
+              setPage('jobpitch');
+            }}
           />
         )}
 

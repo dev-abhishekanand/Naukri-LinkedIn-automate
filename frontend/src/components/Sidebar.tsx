@@ -50,6 +50,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-xs opacity-80">{totalToday}/100</span>
           </button>
 
+          <button
+            onClick={() => setPage('interviews')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
+              page === 'interviews' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <span>Interviews</span>
+            <span className="text-xs opacity-80">
+              {(status?.interviews || []).filter((i) => i.status === 'Upcoming' || i.status === 'Pending').length}
+            </span>
+          </button>
+
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
             Portals
           </div>
