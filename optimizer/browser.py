@@ -48,18 +48,33 @@ def answer_naukri_questionnaire(job_page, profile: dict):
     curr_ctc = str(profile.get("current_ctc") or "10")
     exp_ctc = str(profile.get("expected_ctc") or "16")
 
-    for _ in range(5):
+    for _ in range(6):
         inp = job_page.locator(".chatbot_Drawer input:visible, .chatbot_Drawer textarea:visible").first
         if inp.count() == 0:
+            # Handle radio/chip options inside Naukri chatbot drawer
+            opt = job_page.locator(".chatbot_Drawer label:has-text('Yes'), .chatbot_Drawer .ssrc__radio-btn-container label, .chatbot_Drawer .chipsContainer button").first
+            if opt.count() > 0:
+                try:
+                    opt.click()
+                    job_page.wait_for_timeout(600)
+                    save_btn = job_page.locator(".chatbot_Drawer button:has-text('Save'), .chatbot_Drawer .sendMsg").first
+                    if save_btn.count() > 0:
+                        save_btn.click()
+                        job_page.wait_for_timeout(900)
+                    continue
+                except Exception:
+                    pass
             break
         q_text = job_page.locator(".chatbot_Drawer").inner_text().lower()
         val = exp
-        if "notice" in q_text:
+        if "notice" in q_text or "last working" in q_text or "lwd" in q_text:
             val = notice
         elif "expected" in q_text or "ectc" in q_text:
             val = exp_ctc
         elif "current" in q_text or "ctc" in q_text or "salary" in q_text:
             val = curr_ctc
+        elif "location" in q_text or "city" in q_text:
+            val = "Bengaluru"
         inp.fill(val)
         job_page.wait_for_timeout(400)
         save_btn = job_page.locator(".chatbot_Drawer button:has-text('Save'), .chatbot_Drawer .sendMsg").first
@@ -94,12 +109,14 @@ def answer_linkedin_modal(page, profile: dict):
                     ans = str(v)
                     break
             if ans is None:
-                if "notice" in q_low:
+                if "notice" in q_low or "last working" in q_low or "lwd" in q_low:
                     ans = notice
                 elif "expected" in q_low or "ectc" in q_low:
                     ans = exp_ctc
                 elif "current" in q_low or "ctc" in q_low or "salary" in q_low:
                     ans = curr_ctc
+                elif "city" in q_low or "location" in q_low:
+                    ans = "Bengaluru"
                 elif "year" in q_low or "experience" in q_low:
                     ans = exp
                 elif q_text:

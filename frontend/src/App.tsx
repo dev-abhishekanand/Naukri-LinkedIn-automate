@@ -5,6 +5,7 @@ import { OverviewPage } from './components/OverviewPage';
 import { PortalWorkspace } from './components/PortalWorkspace';
 import { JobPitchPage } from './components/JobPitchPage';
 import { InterviewsPage } from './components/InterviewsPage';
+import { AnalyzerPage } from './components/AnalyzerPage';
 import { PipelinePage } from './components/PipelinePage';
 import { ProfilePage } from './components/ProfilePage';
 
@@ -258,6 +259,17 @@ export default function App() {
             onOpenSchedule={() => setScheduleOpen(true)}
             getPortalData={getPortalData}
             logsEndRef={logsEndRef}
+          />
+        )}
+
+        {page === 'analyzer' && (
+          <AnalyzerPage
+            status={status}
+            onNavigate={(p) => setPage(p)}
+            onRefresh={fetchStatus}
+            runPortalApply={runPortalApply}
+            post={post}
+            copyText={copyText}
           />
         )}
 

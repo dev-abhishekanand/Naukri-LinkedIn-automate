@@ -216,6 +216,11 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                     </a>
                     <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5">
                       <span>{job.score ? `${job.score}/5 ★ • ` : ''}{job.posted} • {job.reason}</span>
+                      {job.company_type === 'Consultancy / Staffing' && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-800 text-slate-300">
+                          Consultancy
+                        </span>
+                      )}
                       {job.ghost_risk && job.ghost_risk !== 'Low' && (
                         <span
                           title={(job.ghost_reasons || []).join('; ')}

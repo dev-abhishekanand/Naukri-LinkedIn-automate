@@ -10,6 +10,7 @@ export interface JobItem {
   ghost_score?: number;
   ghost_risk?: 'Low' | 'Medium' | 'High';
   ghost_reasons?: string[];
+  company_type?: 'Direct / Product' | 'Consultancy / Staffing';
 }
 
 export interface TrackerRow {
@@ -87,11 +88,31 @@ export interface StatusData {
     warnings: string[];
     checked_at: string;
   };
+  system_analyzer?: {
+    readiness_score: number;
+    portal_audits: Array<{
+      portal: string;
+      key: PortalKey;
+      session_ok: boolean;
+      applied_today: number;
+      queued_today: number;
+      refreshed_today: number;
+      yield_pct: number;
+      status: 'Healthy' | 'Degraded' | 'Critical';
+      note: string;
+    }>;
+    feature_audits: Array<{ feature: string; ok: boolean; detail: string }>;
+    alerts: Array<{ severity: string; area: string; message: string; page: NavPage }>;
+    analyzed_at: string;
+  };
   profile: {
     headline?: string;
     target_roles?: string[];
     skills?: string[];
     experience_years?: number;
+    notice_period?: string;
+    current_ctc?: string | number;
+    expected_ctc?: string | number;
     preferred_locations?: string[];
     resume_link?: string;
     linkedin_url?: string;
@@ -105,7 +126,7 @@ export interface StatusData {
   };
 }
 
-export type NavPage = 'overview' | 'interviews' | 'pipeline' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+export type NavPage = 'overview' | 'analyzer' | 'interviews' | 'pipeline' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
 
 export type CrmStage = 'Applied' | 'Cold Outreach' | 'Replied' | 'Assessment' | 'Interviewing' | 'Offer' | 'Rejected';
 

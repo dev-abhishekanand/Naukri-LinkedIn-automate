@@ -51,6 +51,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <button
+            onClick={() => setPage('analyzer')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
+              page === 'analyzer' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <span>Analyzer</span>
+            <span className="text-xs opacity-80">{status?.system_analyzer?.readiness_score ?? 0}%</span>
+          </button>
+
+          <button
             onClick={() => setPage('interviews')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
               page === 'interviews' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
