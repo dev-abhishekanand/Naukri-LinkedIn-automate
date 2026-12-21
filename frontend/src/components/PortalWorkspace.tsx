@@ -239,6 +239,14 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                     >
                       Recruiter ↗
                     </a>
+                    <a
+                      href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`Engineering Manager Frontend ${job.company}`)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 border border-purple-500/30 text-xs"
+                    >
+                      Eng Lead ↗
+                    </a>
                     <button
                       onClick={() => openPitchForJob(job)}
                       className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-xs"

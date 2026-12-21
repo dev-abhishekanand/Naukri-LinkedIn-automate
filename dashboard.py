@@ -1238,6 +1238,10 @@ def _offline_job_pitch_fallback(jd_text: str, prof: dict, resume_text: str) -> d
             f"Hi! Saw {company} is hiring for {role}. I have {exp}+ yrs in React.js, Next.js & TypeScript "
             f"and would love to connect. Resume: {resume_link}"
         ),
+        "hiring_manager_pitch": (
+            f"Hi — saw your team at {company} is scaling {role}. I've spent {exp}+ yrs optimizing React.js, Next.js & TypeScript "
+            f"apps (Core Web Vitals, bundle splitting, reusable design systems) and would love to share how I can help ship faster. Resume: {resume_link}"
+        ),
         "whatsapp_msg": (
             f"Hi, applying for {role} at {company} ({exp}+ yrs React/Next.js/TS). Resume: {resume_link}"
         ),
@@ -1306,7 +1310,7 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         "recommended_action (one of: 'email', 'whatsapp', 'apply_link', 'linkedin_dm' based on contact/link found or channel requested), "
         "ats_score (0-100 integer), "
         "matched_keywords (array of strings), missing_keywords (array of strings), "
-        "direct_subject, direct_body, referral_subject, referral_body, linkedin_dm, whatsapp_msg, "
+        "direct_subject, direct_body, referral_subject, referral_body, linkedin_dm, hiring_manager_pitch (technical peer DM to Engineering Manager/Frontend Lead), whatsapp_msg, "
         "followup_subject, followup_body, tailored_bullets (array of 4 ATS-optimized resume bullet strings incorporating missing_keywords), "
         "interview_prep (array of 5 concise {question, tip} objects). "
         "Keep pitches concise, high-impact, and human."
@@ -1360,6 +1364,19 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
 
     ghost_info = score_ghost_job(parsed.get("role", ""), parsed.get("company", ""), "", jd_text)
     parsed.update(ghost_info)
+    from urllib.parse import quote_plus
+    comp_q = parsed.get("company") or ""
+    if not parsed.get("hiring_manager_pitch"):
+        parsed["hiring_manager_pitch"] = (
+            f"Hi — saw {comp_q or 'your team'} is hiring for {parsed.get('role') or 'Frontend Engineer'}. "
+            f"With {exp}+ yrs in React.js, Next.js & TypeScript (UI performance & scalable frontend architecture), "
+            f"I'd love to connect directly. Resume: {resume_link}"
+        )
+    parsed["hm_search_links"] = {
+        "eng_manager": f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(f'Engineering Manager Frontend {comp_q}')}",
+        "frontend_lead": f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(f'Frontend Lead React {comp_q}')}",
+        "vp_cto": f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(f'VP Engineering CTO {comp_q}')}",
+    }
 
     history = load_json_list(JOBPITCH_HISTORY_PATH)
     history.insert(0, {

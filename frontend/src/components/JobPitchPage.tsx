@@ -352,6 +352,38 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
                 return [emailCard, linkedinCard, whatsappCard];
               })()}
 
+              {jpResult.hiring_manager_pitch && (
+                <div className="bg-slate-950 p-3 rounded-lg border border-purple-500/20 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-purple-300">
+                    <span>Hiring Manager / Tech Lead Outreach (Bypass HR)</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {jpResult.hm_search_links?.eng_manager && (
+                        <a href={jpResult.hm_search_links.eng_manager} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600/50 text-purple-200">
+                          Eng Manager ↗
+                        </a>
+                      )}
+                      {jpResult.hm_search_links?.frontend_lead && (
+                        <a href={jpResult.hm_search_links.frontend_lead} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600/50 text-purple-200">
+                          Frontend Lead ↗
+                        </a>
+                      )}
+                      {jpResult.hm_search_links?.vp_cto && (
+                        <a href={jpResult.hm_search_links.vp_cto} target="_blank" rel="noreferrer" className="px-2 py-0.5 rounded bg-purple-600/30 hover:bg-purple-600/50 text-purple-200">
+                          VP Eng / CTO ↗
+                        </a>
+                      )}
+                      <button
+                        onClick={() => copyText('HM Pitch', jpResult.hiring_manager_pitch || '')}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-slate-400 whitespace-pre-wrap">{jpResult.hiring_manager_pitch}</div>
+                </div>
+              )}
+
               {jpResult.followup_body && (
                 <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
                   <div className="flex items-center justify-between font-semibold text-amber-300">
