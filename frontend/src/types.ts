@@ -57,6 +57,8 @@ export interface StatusData {
   }>;
   interviews?: InterviewItem[];
   interview_scan_meta?: InterviewScanMeta;
+  crm_jobs?: CrmJobItem[];
+  crm_followup_due?: number;
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -75,7 +77,25 @@ export interface StatusData {
   };
 }
 
-export type NavPage = 'overview' | 'interviews' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+export type NavPage = 'overview' | 'interviews' | 'pipeline' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+
+export type CrmStage = 'Applied' | 'Cold Outreach' | 'Replied' | 'Assessment' | 'Interviewing' | 'Offer' | 'Rejected';
+
+export interface CrmJobItem {
+  key: string;
+  portal: string;
+  title: string;
+  company: string;
+  url: string;
+  date: string;
+  stage: CrmStage;
+  recruiter_email: string;
+  followup_count: number;
+  last_followup_at: string;
+  days_since_activity: number;
+  needs_followup: boolean;
+  notes: string;
+}
 
 export interface InterviewItem {
   id: string;

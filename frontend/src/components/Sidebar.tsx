@@ -62,6 +62,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </span>
           </button>
 
+          <button
+            onClick={() => setPage('pipeline')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
+              page === 'pipeline' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <span>Pipeline CRM</span>
+            <span className="text-xs opacity-80">
+              {status?.crm_followup_due ?? 0} due
+            </span>
+          </button>
+
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
             Portals
           </div>

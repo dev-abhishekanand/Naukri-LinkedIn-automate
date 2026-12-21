@@ -5,6 +5,7 @@ import { OverviewPage } from './components/OverviewPage';
 import { PortalWorkspace } from './components/PortalWorkspace';
 import { JobPitchPage } from './components/JobPitchPage';
 import { InterviewsPage } from './components/InterviewsPage';
+import { PipelinePage } from './components/PipelinePage';
 import { ProfilePage } from './components/ProfilePage';
 
 export default function App() {
@@ -271,6 +272,21 @@ export default function App() {
               setJpTab('analyzer');
               setPage('jobpitch');
             }}
+          />
+        )}
+
+        {page === 'pipeline' && (
+          <PipelinePage
+            crmJobs={status?.crm_jobs || []}
+            onRefresh={fetchStatus}
+            onOpenPitch={(company, role, contextText) => {
+              setJdText(contextText);
+              setTplCompany(company);
+              setTplRole(role);
+              setJpTab('analyzer');
+              setPage('jobpitch');
+            }}
+            copyText={copyText}
           />
         )}
 

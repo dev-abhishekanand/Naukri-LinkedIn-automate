@@ -24,6 +24,8 @@ DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
 JOBPITCH_HISTORY_PATH = ROOT_DIR / "jobpitch_history.json"
 INTERVIEWS_PATH = ROOT_DIR / "interviews.json"
 INTERVIEW_SCAN_META_PATH = ROOT_DIR / "interview_scan_meta.json"
+CRM_OVERRIDES_PATH = ROOT_DIR / "crm_overrides.json"
+CRM_CUSTOM_PATH = ROOT_DIR / "crm_custom_jobs.json"
 SCHEDULER_STATE_PATH = ROOT_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
@@ -656,6 +658,135 @@ def scan_gmail_interviews(days_back: int = 1, notify: bool = True) -> dict:
     return {"ok": True, "new_found": len(new_items), "scanned_count": scanned_count, "interviews": updated, "meta": meta}
 
 
+def _load_crm_overrides() -> dict:
+    if not CRM_OVERRIDES_PATH.exists():
+        return {}
+    try:
+        return json.loads(CRM_OVERRIDES_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_crm_overrides(data: dict):
+    CRM_OVERRIDES_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _norm_company(name: str) -> str:
+    import re
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def build_unified_crm() -> list[dict]:
+    overrides = _load_crm_overrides()
+    interviews = load_json_list(INTERVIEWS_PATH)
+    iv_by_company: dict[str, dict] = {}
+    for iv in interviews:
+        ck = _norm_company(iv.get("company", ""))
+        if ck and ck not in iv_by_company:
+            iv_by_company[ck] = iv
+
+    today_dt = datetime.now().date()
+    items: list[dict] = []
+    seen_keys: set[str] = set()
+
+    def _add_entry(key: str, portal: str, title: str, company: str, url: str, date_str: str, default_stage: str, recruiter_email: str = ""):
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        ov = overrides.get(key, {})
+        stage = ov.get("stage") or default_stage
+
+        # Auto-sync stage from Phase 1 Gmail Interview Scanner if not manually moved to Offer/Rejected
+        ck = _norm_company(company)
+        matched_iv = iv_by_company.get(ck) if ck and len(ck) >= 3 else None
+        if matched_iv and not ov.get("stage"):
+            cat = matched_iv.get("category")
+            if cat == "interview":
+                stage = "Interviewing"
+            elif cat == "assessment":
+                stage = "Assessment"
+            elif cat == "reply":
+                stage = "Replied"
+            elif cat == "rejection":
+                stage = "Rejected"
+            if not recruiter_email and matched_iv.get("sender_email"):
+                recruiter_email = matched_iv.get("sender_email", "")
+
+        followup_count = int(ov.get("followup_count", 0))
+        last_fu = ov.get("last_followup_at") or ""
+        ref_date_str = last_fu or (date_str[:10] if date_str else "")
+        days_since = 0
+        if ref_date_str:
+            try:
+                ref_dt = datetime.strptime(ref_date_str[:10], "%Y-%m-%d").date()
+                days_since = max(0, (today_dt - ref_dt).days)
+            except Exception:
+                days_since = 0
+
+        needs_followup = stage in ("Applied", "Cold Outreach") and days_since >= 7
+        items.append({
+            "key": key,
+            "portal": portal,
+            "title": title or "Frontend / React Developer",
+            "company": company or "Unknown Company",
+            "url": url or "",
+            "date": date_str[:10] if date_str else "",
+            "stage": stage,
+            "recruiter_email": ov.get("recruiter_email") or recruiter_email,
+            "followup_count": followup_count,
+            "last_followup_at": last_fu,
+            "days_since_activity": days_since,
+            "needs_followup": needs_followup,
+            "notes": ov.get("notes", ""),
+        })
+
+    for item in load_json_list(CRM_CUSTOM_PATH):
+        _add_entry(
+            item.get("key") or f"custom::{item.get('company')}::{item.get('title')}",
+            item.get("portal", "Direct"),
+            item.get("title", ""),
+            item.get("company", ""),
+            item.get("url", ""),
+            item.get("date", ""),
+            item.get("stage", "Applied"),
+            item.get("recruiter_email", ""),
+        )
+
+    portal_sources = [
+        ("Naukri", APPLIED_JOBS_PATH),
+        ("LinkedIn", LI_APPLIED_PATH),
+        ("Instahyre", INSTAHYRE_APPLIED_PATH),
+        ("Hirist", HIRIST_APPLIED_PATH),
+    ]
+    for pname, ppath in portal_sources:
+        for j in load_json_list(ppath):
+            url = (j.get("url") or "").strip()
+            comp = (j.get("company") or "").strip()
+            title = (j.get("title") or "").strip()
+            key = f"{pname.lower()}::{url or (comp.lower() + '::' + title.lower())}"
+            _add_entry(key, pname, title, comp, url, j.get("date") or j.get("applied_at") or "", "Applied")
+
+    for jp in load_json_list(JOBPITCH_HISTORY_PATH):
+        comp = (jp.get("company") or "").strip()
+        role = (jp.get("role") or "").strip()
+        res = jp.get("result") or {}
+        key = f"jobpitch::{jp.get('id') or (comp.lower() + '::' + role.lower())}"
+        stage_map = {"Sent": "Cold Outreach", "Replied": "Replied", "Interview": "Interviewing", "Offer": "Offer", "Rejected": "Rejected"}
+        _add_entry(
+            key,
+            "JobPitch",
+            role,
+            comp,
+            res.get("apply_url", ""),
+            (jp.get("created_at") or "")[:10],
+            stage_map.get(jp.get("stage") or "Sent", "Cold Outreach"),
+            jp.get("recruiter_email", ""),
+        )
+
+    items.sort(key=lambda x: x.get("date", ""), reverse=True)
+    return items
+
+
 def extract_resume_text() -> str:
     res_path, _ = get_active_resume_path()
     if not res_path.exists():
@@ -978,6 +1109,9 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["jobpitch_history"] = load_json_list(JOBPITCH_HISTORY_PATH)
             snapshot["interviews"] = load_json_list(INTERVIEWS_PATH)
             snapshot["interview_scan_meta"] = load_interview_scan_meta()
+            crm_items = build_unified_crm()
+            snapshot["crm_jobs"] = crm_items
+            snapshot["crm_followup_due"] = sum(1 for c in crm_items if c.get("needs_followup"))
             snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
             snapshot["learned_answers"] = load_learned_answers()
             snapshot["scheduler"] = scheduler_state
@@ -1187,6 +1321,79 @@ class Handler(BaseHTTPRequestHandler):
             items = [it for it in load_json_list(INTERVIEWS_PATH) if it.get("id") != item_id]
             INTERVIEWS_PATH.write_text(json.dumps(items, indent=2), encoding="utf-8")
             self._send_json({"ok": True, "interviews": items})
+            return
+
+        if path == "/api/crm/update":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            key = payload.get("key", "")
+            if key:
+                overrides = _load_crm_overrides()
+                cur = overrides.get(key, {})
+                for fld in ("stage", "notes", "recruiter_email", "followup_count", "last_followup_at"):
+                    if fld in payload:
+                        cur[fld] = payload[fld]
+                overrides[key] = cur
+                _save_crm_overrides(overrides)
+            self._send_json({"ok": True, "crm_jobs": build_unified_crm()})
+            return
+
+        if path == "/api/crm/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            custom = load_json_list(CRM_CUSTOM_PATH)
+            today_str = datetime.now().strftime("%Y-%m-%d")
+            item = {
+                "key": f"custom_{int(datetime.now().timestamp() * 1000)}",
+                "portal": payload.get("portal", "Direct"),
+                "title": (payload.get("title") or "").strip() or "Frontend Engineer",
+                "company": (payload.get("company") or "").strip() or "Unknown Company",
+                "url": (payload.get("url") or "").strip(),
+                "date": payload.get("date") or today_str,
+                "stage": payload.get("stage", "Applied"),
+                "recruiter_email": (payload.get("recruiter_email") or "").strip(),
+                "notes": (payload.get("notes") or "").strip(),
+            }
+            custom.insert(0, item)
+            CRM_CUSTOM_PATH.write_text(json.dumps(custom[:300], indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "item": item, "crm_jobs": build_unified_crm()})
+            return
+
+        if path == "/api/crm/followup":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            key = payload.get("key", "")
+            company = payload.get("company", "your team")
+            role = payload.get("role", "Frontend / React Developer")
+            to_email = (payload.get("to_email") or "").strip()
+            mode = payload.get("mode", "gmail_draft")
+
+            prof = load_profile()
+            exp = prof.get("experience_years") or 3.5
+            resume_link = prof.get("resume_link") or ""
+            subject = f"Following up: {role} application at {company}"
+            body = (
+                f"Hi,\n\nI hope you're doing well. I'm following up on my application for {role} at {company}. "
+                f"With {exp}+ years building production React.js, Next.js, and TypeScript apps, I'd love to connect for a quick chat.\n\n"
+                f"Resume: {resume_link}\nBest,\nAbhishek Anand"
+            )
+            msg = "Follow-up logged"
+            if mode == "gmail_draft" and to_email:
+                try:
+                    msg = create_gmail_draft(to_email, subject, body)
+                except Exception as exc:
+                    msg = f"Logged follow-up (Gmail draft skipped: {exc})"
+            if key:
+                overrides = _load_crm_overrides()
+                cur = overrides.get(key, {})
+                cur["followup_count"] = int(cur.get("followup_count", 0)) + 1
+                cur["last_followup_at"] = datetime.now().strftime("%Y-%m-%d")
+                overrides[key] = cur
+                _save_crm_overrides(overrides)
+            self._send_json({"ok": True, "message": msg, "subject": subject, "body": body, "crm_jobs": build_unified_crm()})
             return
 
         if path == "/api/jobpitch/stage":
