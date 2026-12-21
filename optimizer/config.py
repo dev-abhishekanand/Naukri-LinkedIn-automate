@@ -3,31 +3,33 @@ from pathlib import Path
 import yaml
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT_DIR / "data"
+DATA_DIR.mkdir(exist_ok=True)
 SESSIONS_DIR = ROOT_DIR / "sessions"
 SCREENSHOTS_DIR = ROOT_DIR / "screenshots"
 RESUME_SRC = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
 
-MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
-APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
-INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
-DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
+MANUAL_JOBS_PATH = DATA_DIR / "manual_apply_jobs.json"
+APPLIED_JOBS_PATH = DATA_DIR / "applied_jobs.json"
+INBOX_PATH = DATA_DIR / "naukri_inbox.json"
+DAILY_TRACKER_PATH = DATA_DIR / "daily_tracker.json"
 
-LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
-LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
-LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+LI_MANUAL_PATH = DATA_DIR / "linkedin_manual_jobs.json"
+LI_APPLIED_PATH = DATA_DIR / "linkedin_applied_jobs.json"
+LI_TRACKER_PATH = DATA_DIR / "linkedin_daily_tracker.json"
 
-INSTAHYRE_MANUAL_PATH = ROOT_DIR / "instahyre_manual_jobs.json"
-INSTAHYRE_APPLIED_PATH = ROOT_DIR / "instahyre_applied_jobs.json"
-INSTAHYRE_TRACKER_PATH = ROOT_DIR / "instahyre_daily_tracker.json"
+INSTAHYRE_MANUAL_PATH = DATA_DIR / "instahyre_manual_jobs.json"
+INSTAHYRE_APPLIED_PATH = DATA_DIR / "instahyre_applied_jobs.json"
+INSTAHYRE_TRACKER_PATH = DATA_DIR / "instahyre_daily_tracker.json"
 
-HIRIST_MANUAL_PATH = ROOT_DIR / "hirist_manual_jobs.json"
-HIRIST_APPLIED_PATH = ROOT_DIR / "hirist_applied_jobs.json"
-HIRIST_TRACKER_PATH = ROOT_DIR / "hirist_daily_tracker.json"
+HIRIST_MANUAL_PATH = DATA_DIR / "hirist_manual_jobs.json"
+HIRIST_APPLIED_PATH = DATA_DIR / "hirist_applied_jobs.json"
+HIRIST_TRACKER_PATH = DATA_DIR / "hirist_daily_tracker.json"
 
-LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
-PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
-SEEN_JOBS_PATH = ROOT_DIR / "seen_jobs.json"
+LEARNED_ANSWERS_PATH = DATA_DIR / "learned_answers.json"
+PENDING_QUESTIONS_PATH = DATA_DIR / "pending_questions.json"
+SEEN_JOBS_PATH = DATA_DIR / "seen_jobs.json"
 
 DOMAIN_ALLOWLIST = (
     "react", "reactjs", "react.js", "next", "nextjs", "next.js",

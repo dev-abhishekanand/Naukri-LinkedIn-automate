@@ -12,27 +12,29 @@ from urllib.parse import urlparse
 import yaml
 
 ROOT_DIR = Path(__file__).resolve().parent
+DATA_DIR = ROOT_DIR / "data"
+DATA_DIR.mkdir(exist_ok=True)
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 SESSIONS_DIR = ROOT_DIR / "sessions"
-MANUAL_JOBS_PATH = ROOT_DIR / "manual_apply_jobs.json"
-APPLIED_JOBS_PATH = ROOT_DIR / "applied_jobs.json"
-INBOX_PATH = ROOT_DIR / "naukri_inbox.json"
+MANUAL_JOBS_PATH = DATA_DIR / "manual_apply_jobs.json"
+APPLIED_JOBS_PATH = DATA_DIR / "applied_jobs.json"
+INBOX_PATH = DATA_DIR / "naukri_inbox.json"
 RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
-RESUME_META_PATH = ROOT_DIR / "resume_meta.json"
-DAILY_TRACKER_PATH = ROOT_DIR / "daily_tracker.json"
-JOBPITCH_HISTORY_PATH = ROOT_DIR / "jobpitch_history.json"
-INTERVIEWS_PATH = ROOT_DIR / "interviews.json"
-INTERVIEW_SCAN_META_PATH = ROOT_DIR / "interview_scan_meta.json"
-CRM_OVERRIDES_PATH = ROOT_DIR / "crm_overrides.json"
-CRM_CUSTOM_PATH = ROOT_DIR / "crm_custom_jobs.json"
+RESUME_META_PATH = DATA_DIR / "resume_meta.json"
+DAILY_TRACKER_PATH = DATA_DIR / "daily_tracker.json"
+JOBPITCH_HISTORY_PATH = DATA_DIR / "jobpitch_history.json"
+INTERVIEWS_PATH = DATA_DIR / "interviews.json"
+INTERVIEW_SCAN_META_PATH = DATA_DIR / "interview_scan_meta.json"
+CRM_OVERRIDES_PATH = DATA_DIR / "crm_overrides.json"
+CRM_CUSTOM_PATH = DATA_DIR / "crm_custom_jobs.json"
 RESUMES_DIR = ROOT_DIR / "resumes"
-RESUME_VARIANTS_PATH = ROOT_DIR / "resume_variants.json"
-OFFERS_PATH = ROOT_DIR / "offers.json"
-ATS_WATCHLIST_PATH = ROOT_DIR / "ats_watchlist.json"
-ATS_JOBS_PATH = ROOT_DIR / "ats_radar_jobs.json"
-CONTACTS_PATH = ROOT_DIR / "contacts.json"
-SCHEDULER_STATE_PATH = ROOT_DIR / "scheduler_state.json"
+RESUME_VARIANTS_PATH = DATA_DIR / "resume_variants.json"
+OFFERS_PATH = DATA_DIR / "offers.json"
+ATS_WATCHLIST_PATH = DATA_DIR / "ats_watchlist.json"
+ATS_JOBS_PATH = DATA_DIR / "ats_radar_jobs.json"
+CONTACTS_PATH = DATA_DIR / "contacts.json"
+SCHEDULER_STATE_PATH = DATA_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
 
@@ -48,20 +50,20 @@ def get_active_resume_path() -> tuple[Path, str]:
             pass
     return RESUME_PATH, RESUME_PATH.name
 
-LI_MANUAL_PATH = ROOT_DIR / "linkedin_manual_jobs.json"
-LI_APPLIED_PATH = ROOT_DIR / "linkedin_applied_jobs.json"
-LI_TRACKER_PATH = ROOT_DIR / "linkedin_daily_tracker.json"
+LI_MANUAL_PATH = DATA_DIR / "linkedin_manual_jobs.json"
+LI_APPLIED_PATH = DATA_DIR / "linkedin_applied_jobs.json"
+LI_TRACKER_PATH = DATA_DIR / "linkedin_daily_tracker.json"
 
-INSTAHYRE_MANUAL_PATH = ROOT_DIR / "instahyre_manual_jobs.json"
-INSTAHYRE_APPLIED_PATH = ROOT_DIR / "instahyre_applied_jobs.json"
-INSTAHYRE_TRACKER_PATH = ROOT_DIR / "instahyre_daily_tracker.json"
+INSTAHYRE_MANUAL_PATH = DATA_DIR / "instahyre_manual_jobs.json"
+INSTAHYRE_APPLIED_PATH = DATA_DIR / "instahyre_applied_jobs.json"
+INSTAHYRE_TRACKER_PATH = DATA_DIR / "instahyre_daily_tracker.json"
 
-HIRIST_MANUAL_PATH = ROOT_DIR / "hirist_manual_jobs.json"
-HIRIST_APPLIED_PATH = ROOT_DIR / "hirist_applied_jobs.json"
-HIRIST_TRACKER_PATH = ROOT_DIR / "hirist_daily_tracker.json"
+HIRIST_MANUAL_PATH = DATA_DIR / "hirist_manual_jobs.json"
+HIRIST_APPLIED_PATH = DATA_DIR / "hirist_applied_jobs.json"
+HIRIST_TRACKER_PATH = DATA_DIR / "hirist_daily_tracker.json"
 
-LEARNED_ANSWERS_PATH = ROOT_DIR / "learned_answers.json"
-PENDING_QUESTIONS_PATH = ROOT_DIR / "pending_questions.json"
+LEARNED_ANSWERS_PATH = DATA_DIR / "learned_answers.json"
+PENDING_QUESTIONS_PATH = DATA_DIR / "pending_questions.json"
 
 
 def load_learned_answers() -> dict:
@@ -1002,8 +1004,8 @@ def build_backup_zip_bytes() -> bytes:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         if PROFILE_PATH.exists():
             zf.write(PROFILE_PATH, PROFILE_PATH.name)
-        for jf in sorted(ROOT_DIR.glob("*.json")):
-            zf.write(jf, jf.name)
+        for jf in sorted(DATA_DIR.glob("*.json")):
+            zf.write(jf, f"data/{jf.name}")
     return buf.getvalue()
 
 
