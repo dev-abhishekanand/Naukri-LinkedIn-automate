@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { InterviewItem, InterviewScanMeta } from '../types';
+import { InterviewItem, InterviewScanMeta, OfferItem } from '../types';
 
 interface InterviewsPageProps {
   interviews: InterviewItem[];
+  offers: OfferItem[];
   scanMeta?: InterviewScanMeta;
   onRefresh: () => void;
   onOpenPitch: (company: string, role: string, contextText: string) => void;
@@ -19,10 +20,12 @@ const STATUS_OPTS: InterviewItem['status'][] = ['Upcoming', 'Pending', 'Complete
 
 export const InterviewsPage: React.FC<InterviewsPageProps> = ({
   interviews,
+  offers,
   scanMeta,
   onRefresh,
   onOpenPitch,
 }) => {
+  const [sectionTab, setSectionTab] = useState<'interviews' | 'offers'>('interviews');
   const [filterCat, setFilterCat] = useState<'all' | InterviewItem['category']>('all');
   const [search, setSearch] = useState('');
   const [daysBack, setDaysBack] = useState(1);
@@ -32,6 +35,18 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
   const [prepLoadingId, setPrepLoadingId] = useState('');
   const [expandedPrepId, setExpandedPrepId] = useState('');
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
+  const [offerForm, setOfferForm] = useState({
+    company: '',
+    role: 'Frontend Engineer',
+    fixed_lpa: '18',
+    variable_lpa: '2',
+    esops_lpa: '0',
+    joining_bonus_lpa: '1',
+    work_mode: 'Hybrid',
+    location: 'Bengaluru',
+    recruiter_email: '',
+  });
+  const [negMsg, setNegMsg] = useState('');
   const [form, setForm] = useState({
     category: 'interview' as InterviewItem['category'],
     company: '',
@@ -125,6 +140,53 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
     onRefresh();
   };
 
+  const addOffer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!offerForm.company.trim()) return;
+    await fetch('/api/offers/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...offerForm,
+        fixed_lpa: Number(offerForm.fixed_lpa || 0),
+        variable_lpa: Number(offerForm.variable_lpa || 0),
+        esops_lpa: Number(offerForm.esops_lpa || 0),
+        joining_bonus_lpa: Number(offerForm.joining_bonus_lpa || 0),
+      }),
+    });
+    setOfferForm({ ...offerForm, company: '', recruiter_email: '' });
+    onRefresh();
+  };
+
+  const deleteOffer = async (id: string) => {
+    await fetch('/api/offers/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    onRefresh();
+  };
+
+  const draftNegotiation = async (o: OfferItem) => {
+    setNegMsg('');
+    const target = (o.fixed_lpa * 1.15).toFixed(1);
+    const res = await fetch('/api/offers/negotiate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        company: o.company,
+        role: o.role,
+        current_ctc_lpa: o.fixed_lpa,
+        target_ctc_lpa: target,
+        recruiter_email: o.recruiter_email,
+      }),
+    }).then((r) => r.json());
+    if (res.ok) {
+      setNegMsg(res.message || `Negotiation draft generated for ${o.company}`);
+      setTimeout(() => setNegMsg(''), 5000);
+    }
+  };
+
   const upcomingCount = interviews.filter((i) => i.category === 'interview' && i.status === 'Upcoming').length;
   const assessCount = interviews.filter((i) => i.category === 'assessment' && i.status === 'Pending').length;
   const replyCount = interviews.filter((i) => i.category === 'reply').length;
@@ -147,36 +209,104 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold">Interviews & Assessments</h1>
+          <h1 className="text-xl font-semibold">Interviews & Offers</h1>
           <p className="text-xs text-slate-400">
-            Auto-scans your Gmail daily at 20:00 IST for interviewer replies, scheduled rounds, and coding tests.
+            Auto-scans Gmail daily at 20:00 IST for interviews & tests, plus Indian CTC offer comparison.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={daysBack}
-            onChange={(e) => setDaysBack(Number(e.target.value))}
-            className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
-          >
-            <option value={1}>Today / Last 24h</option>
-            <option value={3}>Last 3 Days</option>
-            <option value={7}>Last 7 Days</option>
-          </select>
-          <button
-            disabled={scanning}
-            onClick={scanNow}
-            className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold disabled:opacity-50"
-          >
-            {scanning ? 'Scanning Gmail...' : 'Scan Gmail Now'}
-          </button>
-          <button
-            onClick={() => setAddOpen(true)}
-            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
-          >
-            + Add Manually
-          </button>
+          <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs mr-2">
+            <button
+              onClick={() => setSectionTab('interviews')}
+              className={`px-3 py-1.5 rounded-lg font-medium ${sectionTab === 'interviews' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+            >
+              Interviews ({interviews.length})
+            </button>
+            <button
+              onClick={() => setSectionTab('offers')}
+              className={`px-3 py-1.5 rounded-lg font-medium ${sectionTab === 'offers' ? 'bg-teal-600 text-white' : 'text-slate-400'}`}
+            >
+              Offers & CTC ({offers.length})
+            </button>
+          </div>
+          {sectionTab === 'interviews' && (
+            <>
+              <select
+                value={daysBack}
+                onChange={(e) => setDaysBack(Number(e.target.value))}
+                className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+              >
+                <option value={1}>Today / Last 24h</option>
+                <option value={3}>Last 3 Days</option>
+                <option value={7}>Last 7 Days</option>
+              </select>
+              <button
+                disabled={scanning}
+                onClick={scanNow}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold disabled:opacity-50"
+              >
+                {scanning ? 'Scanning Gmail...' : 'Scan Gmail Now'}
+              </button>
+              <button
+                onClick={() => setAddOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
+              >
+                + Add Manually
+              </button>
+            </>
+          )}
         </div>
       </div>
+
+      {sectionTab === 'offers' ? (
+        <div className="space-y-4 text-xs">
+          {negMsg && <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl px-4 py-2">{negMsg}</div>}
+          <form onSubmit={addOffer} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <input required placeholder="Company *" value={offerForm.company} onChange={(e) => setOfferForm({ ...offerForm, company: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input placeholder="Role" value={offerForm.role} onChange={(e) => setOfferForm({ ...offerForm, role: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input type="number" step="0.1" placeholder="Fixed LPA" value={offerForm.fixed_lpa} onChange={(e) => setOfferForm({ ...offerForm, fixed_lpa: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input type="number" step="0.1" placeholder="Variable LPA" value={offerForm.variable_lpa} onChange={(e) => setOfferForm({ ...offerForm, variable_lpa: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input type="number" step="0.1" placeholder="ESOPs/yr LPA" value={offerForm.esops_lpa} onChange={(e) => setOfferForm({ ...offerForm, esops_lpa: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input placeholder="Location" value={offerForm.location} onChange={(e) => setOfferForm({ ...offerForm, location: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <select value={offerForm.work_mode} onChange={(e) => setOfferForm({ ...offerForm, work_mode: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2">
+              <option value="Hybrid">Hybrid</option>
+              <option value="Remote">Remote</option>
+              <option value="Onsite">Onsite</option>
+            </select>
+            <input placeholder="Recruiter Email" value={offerForm.recruiter_email} onChange={(e) => setOfferForm({ ...offerForm, recruiter_email: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2 col-span-2" />
+            <button type="submit" className="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold">+ Calculate & Save</button>
+          </form>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {offers.map((o) => (
+              <div key={o.id} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <div className="text-sm font-semibold text-white">{o.company}</div>
+                    <div className="text-slate-400">{o.role} · {o.work_mode} {o.location ? `(${o.location})` : ''}</div>
+                  </div>
+                  <button onClick={() => deleteOffer(o.id)} className="text-slate-400 hover:text-rose-400">✕</button>
+                </div>
+                <div className="bg-slate-950 rounded-lg p-3 border border-white/5 space-y-1">
+                  <div className="flex justify-between"><span className="text-slate-400">Total CTC</span><span className="font-semibold text-white">{o.total_ctc_lpa} LPA</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Fixed / Var / ESOP</span><span>{o.fixed_lpa} / {o.variable_lpa} / {o.esops_lpa} L</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">Est. Annual Tax + PF</span><span className="text-rose-300">-{((o.annual_tax_lpa || 0) + (o.annual_pf_lpa || 0)).toFixed(2)} L</span></div>
+                  <div className="flex justify-between pt-1 border-t border-white/10"><span className="text-emerald-300 font-semibold">Est. Monthly In-Hand</span><span className="text-emerald-400 font-bold text-sm">₹{(o.monthly_in_hand_inr || 0).toLocaleString('en-IN')}/mo</span></div>
+                </div>
+                <button onClick={() => draftNegotiation(o)} className="w-full py-1.5 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white font-medium">
+                  Draft +15% Negotiation Email
+                </button>
+              </div>
+            ))}
+            {offers.length === 0 && (
+              <div className="col-span-full bg-slate-900/50 border border-white/10 rounded-xl p-6 text-center text-slate-400">
+                Add any job offer above to calculate monthly in-hand take-home and compare CTC structures side-by-side.
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
 
       {(scanMsg || scanMeta?.last_scan) && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-white/10 rounded-xl px-4 py-2.5 text-xs">
@@ -461,6 +591,8 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
             </div>
           </form>
         </div>
+      )}
+        </>
       )}
     </div>
   );

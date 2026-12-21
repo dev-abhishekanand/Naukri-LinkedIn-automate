@@ -40,6 +40,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </p>
       </div>
       <div className="flex gap-2">
+        <a
+          href="/api/backup"
+          className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
+        >
+          Backup (.zip)
+        </a>
         <button
           onClick={() => post('/api/digest/send')}
           className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
@@ -55,6 +61,15 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </button>
       </div>
     </div>
+
+    {(status?.health_check?.warnings?.length ?? 0) > 0 && (
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 space-y-1">
+        <div className="font-semibold">Session & Health Guard Warnings</div>
+        {status?.health_check?.warnings.map((w, i) => (
+          <div key={i}>• {w}</div>
+        ))}
+      </div>
+    )}
 
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
       <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">

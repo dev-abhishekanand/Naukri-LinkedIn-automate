@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StatusData } from '../types';
 
 interface ProfilePageProps {
   status: StatusData | null;
+  onRefresh: () => void;
   resumeMsg: string;
   saveMsg: string;
   uploadResume: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -37,6 +38,7 @@ interface ProfilePageProps {
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   status,
+  onRefresh,
   resumeMsg,
   saveMsg,
   uploadResume,
@@ -67,7 +69,47 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   setTgToken,
   tgChat,
   setTgChat,
-}) => (
+}) => {
+  const [variantTag, setVariantTag] = useState('Frontend React');
+  const [varMsg, setVarMsg] = useState('');
+
+  const uploadVariant = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const b64 = (reader.result as string).split(',')[1] || '';
+      const res = await fetch('/api/resumes/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tag: variantTag, filename: file.name, content_base64: b64 }),
+      }).then((r) => r.json());
+      setVarMsg(res.ok ? `Added variant: ${variantTag}` : res.error || 'Upload failed');
+      onRefresh();
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const activateVariant = async (id: string) => {
+    const res = await fetch('/api/resumes/activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    }).then((r) => r.json());
+    setVarMsg(res.ok ? `Switched active resume to ${res.filename} (${res.tag})` : res.error || 'Failed');
+    onRefresh();
+  };
+
+  const deleteVariant = async (id: string) => {
+    await fetch('/api/resumes/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    onRefresh();
+  };
+
+  return (
   <div className="space-y-6 max-w-3xl">
     <div>
       <h1 className="text-xl font-semibold">Profile & Resume Settings</h1>
@@ -216,5 +258,50 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         Save Profile
       </button>
     </form>
+
+    <div className="bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">Resume Variants Manager</h2>
+          <p className="text-xs text-slate-400">Keep role-specific PDFs (Frontend, Full-Stack, UI Perf) and switch active resume in 1 click.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            value={variantTag}
+            onChange={(e) => setVariantTag(e.target.value)}
+            placeholder="Role tag (e.g. Full-Stack)"
+            className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs w-40"
+          />
+          <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">
+            + Upload Variant
+            <input type="file" accept=".pdf" onChange={uploadVariant} className="hidden" />
+          </label>
+        </div>
+      </div>
+      {varMsg && <div className="text-xs text-emerald-400">{varMsg}</div>}
+      <div className="space-y-2 text-xs">
+        {(status?.resume_variants || []).map((v) => (
+          <div key={v.id} className="flex items-center justify-between bg-slate-950 border border-white/10 rounded-lg px-3 py-2">
+            <div>
+              <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] mr-2">{v.tag}</span>
+              <span className="font-medium text-slate-200">{v.filename}</span>
+              <span className="text-slate-500 ml-2">{v.size_kb} KB</span>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={() => activateVariant(v.id)} className="px-2.5 py-1 rounded bg-emerald-600/80 hover:bg-emerald-600 text-white">
+                Set Active
+              </button>
+              <button onClick={() => deleteVariant(v.id)} className="px-2 py-1 rounded bg-slate-800 hover:bg-rose-600/30 text-slate-400">
+                ✕
+              </button>
+            </div>
+          </div>
+        ))}
+        {(status?.resume_variants || []).length === 0 && (
+          <div className="text-slate-500">No extra variants saved yet.</div>
+        )}
+      </div>
+    </div>
   </div>
-);
+  );
+};

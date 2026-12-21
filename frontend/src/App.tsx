@@ -263,6 +263,7 @@ export default function App() {
         {page === 'interviews' && (
           <InterviewsPage
             interviews={status?.interviews || []}
+            offers={status?.offers || []}
             scanMeta={status?.interview_scan_meta}
             onRefresh={fetchStatus}
             onOpenPitch={(company, role, contextText) => {
@@ -352,6 +353,7 @@ export default function App() {
         {page === 'profile' && (
           <ProfilePage
             status={status}
+            onRefresh={fetchStatus}
             resumeMsg={resumeMsg}
             saveMsg={saveMsg}
             uploadResume={uploadResume}

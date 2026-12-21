@@ -60,6 +60,16 @@ export interface StatusData {
   crm_jobs?: CrmJobItem[];
   crm_followup_due?: number;
   funnel_analytics?: FunnelAnalytics;
+  resume_variants?: ResumeVariant[];
+  offers?: OfferItem[];
+  health_check?: {
+    ok: boolean;
+    portals: Record<string, boolean>;
+    gmail_configured: boolean;
+    ai_configured: boolean;
+    warnings: string[];
+    checked_at: string;
+  };
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -144,6 +154,33 @@ export interface FunnelAnalytics {
     reply_rate: number;
     interview_rate: number;
   }>;
+}
+
+export interface ResumeVariant {
+  id: string;
+  tag: string;
+  filename: string;
+  path: string;
+  size_kb: number;
+  created_at: string;
+}
+
+export interface OfferItem {
+  id: string;
+  company: string;
+  role: string;
+  work_mode: string;
+  location: string;
+  joining_bonus_lpa: number;
+  recruiter_email: string;
+  fixed_lpa: number;
+  variable_lpa: number;
+  esops_lpa: number;
+  total_ctc_lpa: number;
+  annual_pf_lpa: number;
+  annual_tax_lpa: number;
+  monthly_in_hand_inr: number;
+  created_at: string;
 }
 
 export interface InterviewScanMeta {

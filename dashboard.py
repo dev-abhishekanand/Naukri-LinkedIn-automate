@@ -26,6 +26,9 @@ INTERVIEWS_PATH = ROOT_DIR / "interviews.json"
 INTERVIEW_SCAN_META_PATH = ROOT_DIR / "interview_scan_meta.json"
 CRM_OVERRIDES_PATH = ROOT_DIR / "crm_overrides.json"
 CRM_CUSTOM_PATH = ROOT_DIR / "crm_custom_jobs.json"
+RESUMES_DIR = ROOT_DIR / "resumes"
+RESUME_VARIANTS_PATH = ROOT_DIR / "resume_variants.json"
+OFFERS_PATH = ROOT_DIR / "offers.json"
 SCHEDULER_STATE_PATH = ROOT_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
@@ -917,6 +920,79 @@ def generate_company_prep(company: str, role: str = "", round_name: str = "") ->
     return parsed
 
 
+def calculate_indian_ctc(fixed_lpa: float, variable_lpa: float = 0.0, esops_lpa: float = 0.0, pf_pct: float = 12.0) -> dict:
+    fixed = max(0.0, float(fixed_lpa or 0))
+    var = max(0.0, float(variable_lpa or 0))
+    esop = max(0.0, float(esops_lpa or 0))
+    total_ctc = round(fixed + var + esop, 2)
+
+    # Approximate Indian FY25-26 New Regime slabs (in Lakhs) after standard deduction 0.75L
+    annual_pf = round(min(fixed * 0.5 * (pf_pct / 100.0), 0.216 * 2), 2)
+    taxable = max(0.0, fixed - 0.75)
+    tax = 0.0
+    if taxable > 12.0:
+        slabs = [(4.0, 0.0), (4.0, 0.05), (4.0, 0.10), (4.0, 0.15), (4.0, 0.20), (4.0, 0.25), (999.0, 0.30)]
+        rem = taxable
+        for width, rate in slabs:
+            chunk = min(rem, width)
+            tax += chunk * rate
+            rem -= chunk
+            if rem <= 0:
+                break
+        tax *= 1.04  # 4% cess
+    annual_tax = round(tax, 2)
+    net_annual = max(0.0, fixed - annual_pf - annual_tax)
+    monthly_in_hand = int(round((net_annual * 100000) / 12.0))
+    return {
+        "fixed_lpa": round(fixed, 2),
+        "variable_lpa": round(var, 2),
+        "esops_lpa": round(esop, 2),
+        "total_ctc_lpa": total_ctc,
+        "annual_pf_lpa": annual_pf,
+        "annual_tax_lpa": annual_tax,
+        "monthly_in_hand_inr": monthly_in_hand,
+    }
+
+
+def run_session_health_check() -> dict:
+    portals = {}
+    warnings = []
+    for p in ("naukri", "linkedin", "instahyre", "hirist"):
+        pdir = SESSIONS_DIR / p
+        has_files = pdir.exists() and any(pdir.iterdir())
+        portals[p] = has_files
+        if not has_files:
+            warnings.append(f"{p.capitalize()} session missing — click Login to refresh cookies.")
+
+    gmail_ok = bool(_get_env_or_profile("gmail_user", "GMAIL_USER") and _get_env_or_profile("gmail_app_password", "GMAIL_APP_PASSWORD"))
+    ai_ok = bool(_get_env_or_profile("groq_api_key", "GROQ_API_KEY") or (get_gemini_key().startswith("AIza")))
+    if not gmail_ok:
+        warnings.append("Gmail credentials missing for Interview Scanner & Drafts.")
+    if not ai_ok:
+        warnings.append("No Groq or Gemini API key configured; JobPitch AI will use offline fallback.")
+    return {
+        "ok": len(warnings) == 0,
+        "portals": portals,
+        "gmail_configured": gmail_ok,
+        "ai_configured": ai_ok,
+        "warnings": warnings,
+        "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+
+def build_backup_zip_bytes() -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        if PROFILE_PATH.exists():
+            zf.write(PROFILE_PATH, PROFILE_PATH.name)
+        for jf in sorted(ROOT_DIR.glob("*.json")):
+            zf.write(jf, jf.name)
+    return buf.getvalue()
+
+
 def extract_resume_text() -> str:
     res_path, _ = get_active_resume_path()
     if not res_path.exists():
@@ -1253,7 +1329,21 @@ class Handler(BaseHTTPRequestHandler):
                 "size_kb": round(active_res.stat().st_size / 1024, 1) if active_res.exists() else 0,
                 "updated_at": datetime.fromtimestamp(active_res.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S") if active_res.exists() else None,
             }
+            snapshot["resume_variants"] = load_json_list(RESUME_VARIANTS_PATH)
+            snapshot["offers"] = load_json_list(OFFERS_PATH)
+            snapshot["health_check"] = run_session_health_check()
             self._send_json(snapshot)
+            return
+
+        if path == "/api/backup":
+            zbytes = build_backup_zip_bytes()
+            fname = f"job-command-backup-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(zbytes)))
+            self.end_headers()
+            self.wfile.write(zbytes)
             return
 
         rel = path.lstrip("/") or "index.html"
@@ -1630,6 +1720,135 @@ class Handler(BaseHTTPRequestHandler):
             items = remove_manual_job(payload.get("url", ""))
             bump_manual_applied()
             self._send_json({"ok": True, "manual_jobs": items})
+            return
+
+        if path == "/api/resumes/upload":
+            import base64
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            b64 = payload.get("content_base64", "")
+            tag = (payload.get("tag") or "General").strip()
+            fname = Path(payload.get("filename") or f"{tag.replace(' ', '_')}.pdf").name
+            if not b64:
+                self._send_json({"ok": False, "error": "Missing file content"}, 400)
+                return
+            RESUMES_DIR.mkdir(parents=True, exist_ok=True)
+            vid = f"rv_{int(datetime.now().timestamp() * 1000)}"
+            dest = RESUMES_DIR / f"{vid}_{fname}"
+            dest.write_bytes(base64.b64decode(b64))
+            variants = load_json_list(RESUME_VARIANTS_PATH)
+            variants.insert(0, {
+                "id": vid,
+                "tag": tag,
+                "filename": fname,
+                "path": str(dest.relative_to(ROOT_DIR)).replace("\\", "/"),
+                "size_kb": round(dest.stat().st_size / 1024, 1),
+                "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            })
+            RESUME_VARIANTS_PATH.write_text(json.dumps(variants, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "resume_variants": variants})
+            return
+
+        if path == "/api/resumes/activate":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            vid = payload.get("id", "")
+            variants = load_json_list(RESUME_VARIANTS_PATH)
+            chosen = next((v for v in variants if v.get("id") == vid), None)
+            if not chosen:
+                self._send_json({"ok": False, "error": "Variant not found"}, 404)
+                return
+            src = ROOT_DIR / chosen["path"]
+            if not src.exists():
+                self._send_json({"ok": False, "error": "PDF file missing"}, 404)
+                return
+            raw_bytes = src.read_bytes()
+            target_path = ROOT_DIR / chosen["filename"]
+            target_path.write_bytes(raw_bytes)
+            RESUME_PATH.write_bytes(raw_bytes)
+            RESUME_META_PATH.write_text(json.dumps({"filename": chosen["filename"], "tag": chosen["tag"]}, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "filename": chosen["filename"], "tag": chosen["tag"]})
+            return
+
+        if path == "/api/resumes/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            vid = payload.get("id", "")
+            variants = load_json_list(RESUME_VARIANTS_PATH)
+            kept = []
+            for v in variants:
+                if v.get("id") == vid:
+                    p = ROOT_DIR / v.get("path", "")
+                    if p.exists():
+                        p.unlink()
+                else:
+                    kept.append(v)
+            RESUME_VARIANTS_PATH.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "resume_variants": kept})
+            return
+
+        if path == "/api/offers/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            calc = calculate_indian_ctc(
+                payload.get("fixed_lpa", 0),
+                payload.get("variable_lpa", 0),
+                payload.get("esops_lpa", 0),
+                payload.get("pf_pct", 12.0),
+            )
+            offers = load_json_list(OFFERS_PATH)
+            offers.insert(0, {
+                "id": f"off_{int(datetime.now().timestamp() * 1000)}",
+                "company": (payload.get("company") or "").strip() or "Offer Company",
+                "role": (payload.get("role") or "").strip() or "Frontend Engineer",
+                "work_mode": payload.get("work_mode", "Hybrid"),
+                "location": (payload.get("location") or "").strip(),
+                "joining_bonus_lpa": round(float(payload.get("joining_bonus_lpa") or 0), 2),
+                "recruiter_email": (payload.get("recruiter_email") or "").strip(),
+                **calc,
+                "created_at": datetime.now().strftime("%Y-%m-%d"),
+            })
+            OFFERS_PATH.write_text(json.dumps(offers, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "offers": offers})
+            return
+
+        if path == "/api/offers/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            oid = payload.get("id", "")
+            offers = [o for o in load_json_list(OFFERS_PATH) if o.get("id") != oid]
+            OFFERS_PATH.write_text(json.dumps(offers, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "offers": offers})
+            return
+
+        if path == "/api/offers/negotiate":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            company = payload.get("company", "Team")
+            role = payload.get("role", "Frontend Engineer")
+            current_ctc = payload.get("current_ctc_lpa", "")
+            target_ctc = payload.get("target_ctc_lpa", "")
+            to_email = (payload.get("recruiter_email") or "").strip()
+            subject = f"Offer Discussion — {role} at {company}"
+            body = (
+                f"Hi Hiring Team,\n\nThank you for extending the offer for {role} at {company}! I am genuinely excited about the team and product.\n\n"
+                f"Based on my experience in React.js, Next.js, TypeScript, and UI performance, along with competing market benchmarks, "
+                f"would there be flexibility to revise the fixed compensation from {current_ctc} LPA toward {target_ctc} LPA?\n\n"
+                f"Happy to jump on a quick call to finalize.\n\nBest regards,\nAbhishek Anand"
+            )
+            msg = "Negotiation draft ready"
+            if to_email:
+                try:
+                    msg = create_gmail_draft(to_email, subject, body)
+                except Exception as exc:
+                    msg = f"Draft text ready (Gmail skipped: {exc})"
+            self._send_json({"ok": True, "message": msg, "subject": subject, "body": body})
             return
 
         self._send_json({"error": "Not found"}, 404)
