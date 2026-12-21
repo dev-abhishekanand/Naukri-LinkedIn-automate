@@ -1399,9 +1399,11 @@ def scan_telegram_channels() -> dict:
     keywords = ("react", "next", "frontend", "front-end", "typescript", "javascript", "node", "web dev", "website", "landing page", "full stack", "fullstack", "ui")
     added = 0
 
-    with TelegramClient(session_path, int(api_id), api_hash) as client:
+    client = TelegramClient(session_path, int(api_id), api_hash)
+    client.connect()
+    try:
         if not client.is_user_authorized():
-            return {"ok": False, "needs_setup": True, "error": "Telegram user session not authorized yet. Run one-time OTP login for sessions/telegram."}
+            return {"ok": False, "needs_setup": True, "error": "Telegram user session not authorized yet. Use One-Time Telegram Login in Telegram & Guide."}
         for ch in channels:
             uname = (ch.get("username") or "").strip()
             if not uname:
@@ -1414,6 +1416,8 @@ def scan_telegram_channels() -> dict:
                     seen_sigs.add(txt[:120])
                     analyze_freelance_lead(txt, uname)
                     added += 1
+    finally:
+        client.disconnect()
     return {"ok": True, "added": added, "freelance_leads": load_json_list(FREELANCE_LEADS_PATH)}
 
 
@@ -1428,15 +1432,24 @@ def tg_send_code(phone: str) -> dict:
     api_hash = _get_env_or_profile("tg_api_hash", "TG_API_HASH")
     if not api_id or not api_hash:
         return {"ok": False, "error": "Missing TG_API_ID or TG_API_HASH in .env"}
+    ph = phone.strip()
+    if len(ph) < 8:
+        return {"ok": False, "error": "Enter your full phone number with country code (e.g. +919876543210)."}
     SESSIONS_DIR.mkdir(exist_ok=True)
     asyncio.set_event_loop(asyncio.new_event_loop())
-    with TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash) as client:
+    client = TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash)
+    try:
+        client.connect()
         if client.is_user_authorized():
             return {"ok": True, "already_authorized": True, "message": "Telegram already connected!"}
-        res = client.send_code_request(phone.strip())
-        tg_login_state["phone"] = phone.strip()
+        res = client.send_code_request(ph)
+        tg_login_state["phone"] = ph
         tg_login_state["phone_code_hash"] = res.phone_code_hash
-    return {"ok": True, "message": "OTP sent to your Telegram app!"}
+        return {"ok": True, "message": f"OTP sent to your Telegram app for {ph}!"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    finally:
+        client.disconnect()
 
 
 def tg_verify_code(code: str, phone: str = "", password: str = "") -> dict:
@@ -1452,14 +1465,20 @@ def tg_verify_code(code: str, phone: str = "", password: str = "") -> dict:
         return {"ok": False, "error": "Phone and OTP code are required"}
     SESSIONS_DIR.mkdir(exist_ok=True)
     asyncio.set_event_loop(asyncio.new_event_loop())
-    with TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash) as client:
+    client = TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash)
+    try:
+        client.connect()
         try:
             client.sign_in(phone=ph, code=code.strip(), phone_code_hash=pch or None)
         except SessionPasswordNeededError:
             if not password:
                 return {"ok": False, "needs_2fa": True, "error": "2FA password required"}
             client.sign_in(password=password)
-    return {"ok": True, "message": "Telegram connected successfully!"}
+        return {"ok": True, "message": "Telegram connected successfully!"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    finally:
+        client.disconnect()
 
 
 def tg_list_dialogs() -> dict:
@@ -1472,7 +1491,9 @@ def tg_list_dialogs() -> dict:
         return {"ok": False, "error": "Missing TG_API_ID / TG_API_HASH"}
     SESSIONS_DIR.mkdir(exist_ok=True)
     asyncio.set_event_loop(asyncio.new_event_loop())
-    with TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash) as client:
+    client = TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash)
+    try:
+        client.connect()
         if not client.is_user_authorized():
             return {"ok": False, "error": "Telegram not connected yet — verify OTP first."}
         items = []
@@ -1484,6 +1505,10 @@ def tg_list_dialogs() -> dict:
                     "username": f"@{uname}" if uname else str(d.id),
                 })
         return {"ok": True, "dialogs": items}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+    finally:
+        client.disconnect()
 
 
 def scan_remote_freelance_boards() -> dict:
