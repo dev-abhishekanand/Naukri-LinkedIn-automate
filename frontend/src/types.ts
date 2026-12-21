@@ -65,6 +65,8 @@ export interface StatusData {
   funnel_analytics?: FunnelAnalytics;
   resume_variants?: ResumeVariant[];
   offers?: OfferItem[];
+  ats_watchlist?: AtsWatchItem[];
+  ats_radar_jobs?: AtsRadarJob[];
   health_check?: {
     ok: boolean;
     portals: Record<string, boolean>;
@@ -184,6 +186,23 @@ export interface OfferItem {
   annual_tax_lpa: number;
   monthly_in_hand_inr: number;
   created_at: string;
+}
+
+export interface AtsWatchItem {
+  id: string;
+  name: string;
+  ats_type: 'greenhouse' | 'lever' | 'ashby';
+  slug: string;
+}
+
+export interface AtsRadarJob {
+  id: string;
+  company: string;
+  ats_type: string;
+  title: string;
+  location: string;
+  url: string;
+  updated_at: string;
 }
 
 export interface InterviewScanMeta {

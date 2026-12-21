@@ -279,6 +279,8 @@ export default function App() {
         {page === 'pipeline' && (
           <PipelinePage
             crmJobs={status?.crm_jobs || []}
+            atsWatchlist={status?.ats_watchlist || []}
+            atsJobs={status?.ats_radar_jobs || []}
             onRefresh={fetchStatus}
             onOpenPitch={(company, role, contextText) => {
               setJdText(contextText);

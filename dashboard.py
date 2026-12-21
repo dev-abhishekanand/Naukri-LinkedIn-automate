@@ -29,6 +29,8 @@ CRM_CUSTOM_PATH = ROOT_DIR / "crm_custom_jobs.json"
 RESUMES_DIR = ROOT_DIR / "resumes"
 RESUME_VARIANTS_PATH = ROOT_DIR / "resume_variants.json"
 OFFERS_PATH = ROOT_DIR / "offers.json"
+ATS_WATCHLIST_PATH = ROOT_DIR / "ats_watchlist.json"
+ATS_JOBS_PATH = ROOT_DIR / "ats_radar_jobs.json"
 SCHEDULER_STATE_PATH = ROOT_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
@@ -1043,6 +1045,100 @@ def annotate_manual_jobs(jobs: list[dict], company_rejects: dict[str, int] | Non
     return out
 
 
+DEFAULT_ATS_WATCHLIST = [
+    {"id": "gh_postman", "name": "Postman", "ats_type": "greenhouse", "slug": "postman"},
+    {"id": "gh_browserstack", "name": "BrowserStack", "ats_type": "greenhouse", "slug": "browserstack"},
+    {"id": "gh_chargebee", "name": "Chargebee", "ats_type": "greenhouse", "slug": "chargebee"},
+    {"id": "gh_groww", "name": "Groww", "ats_type": "lever", "slug": "groww"},
+    {"id": "lv_cred", "name": "CRED", "ats_type": "lever", "slug": "cred"},
+]
+
+
+def load_ats_watchlist() -> list[dict]:
+    if not ATS_WATCHLIST_PATH.exists():
+        ATS_WATCHLIST_PATH.write_text(json.dumps(DEFAULT_ATS_WATCHLIST, indent=2), encoding="utf-8")
+        return list(DEFAULT_ATS_WATCHLIST)
+    return load_json_list(ATS_WATCHLIST_PATH)
+
+
+def scan_ats_radar() -> dict:
+    import urllib.request
+
+    watchlist = load_ats_watchlist()
+    role_kw = ("react", "frontend", "front-end", "front end", "ui ", "ui/", "javascript", "typescript", "next.js", "nextjs", "full stack", "fullstack", "web developer", "software engineer")
+    loc_kw = ("india", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "gurugram", "gurgaon", "noida", "delhi", "chennai", "remote", "anywhere")
+
+    found: list[dict] = []
+    errors: list[str] = []
+    for board in watchlist:
+        ats = (board.get("ats_type") or "greenhouse").lower()
+        slug = (board.get("slug") or "").strip()
+        cname = (board.get("name") or slug).strip()
+        if not slug:
+            continue
+        try:
+            if ats == "greenhouse":
+                url = f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
+                req = urllib.request.Request(url, headers={"User-Agent": "JobCommand/1.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                raw_jobs = data.get("jobs") or []
+                for j in raw_jobs:
+                    title = j.get("title") or ""
+                    loc = (j.get("location") or {}).get("name") or ""
+                    if any(k in title.lower() for k in role_kw) and (not loc or any(l in loc.lower() for l in loc_kw)):
+                        found.append({
+                            "id": f"gh_{slug}_{j.get('id')}",
+                            "company": cname,
+                            "ats_type": "Greenhouse",
+                            "title": title,
+                            "location": loc or "Remote / Unspecified",
+                            "url": j.get("absolute_url") or "",
+                            "updated_at": (j.get("updated_at") or "")[:10],
+                        })
+            elif ats == "lever":
+                url = f"https://api.lever.co/v0/postings/{slug}?mode=json"
+                req = urllib.request.Request(url, headers={"User-Agent": "JobCommand/1.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    raw_jobs = json.loads(resp.read().decode("utf-8"))
+                for j in raw_jobs:
+                    title = j.get("text") or ""
+                    loc = (j.get("categories") or {}).get("location") or ""
+                    if any(k in title.lower() for k in role_kw) and (not loc or any(l in loc.lower() for l in loc_kw)):
+                        found.append({
+                            "id": f"lv_{slug}_{j.get('id')}",
+                            "company": cname,
+                            "ats_type": "Lever",
+                            "title": title,
+                            "location": loc or "Remote / Unspecified",
+                            "url": j.get("hostedUrl") or "",
+                            "updated_at": datetime.now().strftime("%Y-%m-%d"),
+                        })
+            elif ats == "ashby":
+                url = f"https://api.ashbyhq.com/posting-api/job-board/{slug}"
+                req = urllib.request.Request(url, headers={"User-Agent": "JobCommand/1.0"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                for j in (data.get("jobs") or []):
+                    title = j.get("title") or ""
+                    loc = j.get("location") or ""
+                    if any(k in title.lower() for k in role_kw) and (not loc or any(l in loc.lower() for l in loc_kw)):
+                        found.append({
+                            "id": f"ab_{slug}_{j.get('id', title)}",
+                            "company": cname,
+                            "ats_type": "Ashby",
+                            "title": title,
+                            "location": loc or "Remote / Unspecified",
+                            "url": j.get("jobUrl") or j.get("applyUrl") or "",
+                            "updated_at": (j.get("publishedAt") or "")[:10],
+                        })
+        except Exception as exc:
+            errors.append(f"{cname} ({ats}): {exc}")
+
+    ATS_JOBS_PATH.write_text(json.dumps(found[:250], indent=2), encoding="utf-8")
+    return {"ok": True, "scanned_boards": len(watchlist), "matched_count": len(found), "jobs": found[:250], "errors": errors}
+
+
 def extract_resume_text() -> str:
     res_path, _ = get_active_resume_path()
     if not res_path.exists():
@@ -1390,6 +1486,8 @@ class Handler(BaseHTTPRequestHandler):
             }
             snapshot["resume_variants"] = load_json_list(RESUME_VARIANTS_PATH)
             snapshot["offers"] = load_json_list(OFFERS_PATH)
+            snapshot["ats_watchlist"] = load_ats_watchlist()
+            snapshot["ats_radar_jobs"] = load_json_list(ATS_JOBS_PATH)
             snapshot["health_check"] = run_session_health_check()
             self._send_json(snapshot)
             return
@@ -1908,6 +2006,36 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as exc:
                     msg = f"Draft text ready (Gmail skipped: {exc})"
             self._send_json({"ok": True, "message": msg, "subject": subject, "body": body})
+            return
+
+        if path == "/api/ats/scan":
+            res = scan_ats_radar()
+            self._send_json(res)
+            return
+
+        if path == "/api/ats/watchlist/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            wl = load_ats_watchlist()
+            wl.append({
+                "id": f"ats_{int(datetime.now().timestamp() * 1000)}",
+                "name": (payload.get("name") or payload.get("slug") or "").strip(),
+                "ats_type": (payload.get("ats_type") or "greenhouse").lower(),
+                "slug": (payload.get("slug") or "").strip(),
+            })
+            ATS_WATCHLIST_PATH.write_text(json.dumps(wl, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "ats_watchlist": wl})
+            return
+
+        if path == "/api/ats/watchlist/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            bid = payload.get("id", "")
+            wl = [b for b in load_ats_watchlist() if b.get("id") != bid]
+            ATS_WATCHLIST_PATH.write_text(json.dumps(wl, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "ats_watchlist": wl})
             return
 
         self._send_json({"error": "Not found"}, 404)

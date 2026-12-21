@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { CrmJobItem, CrmStage } from '../types';
+import { AtsRadarJob, AtsWatchItem, CrmJobItem, CrmStage } from '../types';
 
 interface PipelinePageProps {
   crmJobs: CrmJobItem[];
+  atsWatchlist: AtsWatchItem[];
+  atsJobs: AtsRadarJob[];
   onRefresh: () => void;
   onOpenPitch: (company: string, role: string, contextText: string) => void;
   copyText: (label: string, text: string) => void;
@@ -22,14 +24,19 @@ const STAGE_STYLE: Record<CrmStage, string> = {
 
 export const PipelinePage: React.FC<PipelinePageProps> = ({
   crmJobs,
+  atsWatchlist,
+  atsJobs,
   onRefresh,
   onOpenPitch,
   copyText,
 }) => {
-  const [view, setView] = useState<'kanban' | 'table' | 'followup'>('kanban');
+  const [view, setView] = useState<'kanban' | 'table' | 'followup' | 'radar'>('kanban');
   const [portalFilter, setPortalFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [fuMsg, setFuMsg] = useState('');
+  const [radarLoading, setRadarLoading] = useState(false);
+  const [radarMsg, setRadarMsg] = useState('');
+  const [boardForm, setBoardForm] = useState({ name: '', ats_type: 'greenhouse', slug: '' });
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({
     company: '',
@@ -88,6 +95,39 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
     onRefresh();
   };
 
+  const scanAtsBoards = async () => {
+    setRadarLoading(true);
+    setRadarMsg('');
+    try {
+      const res = await fetch('/api/ats/scan', { method: 'POST' }).then((r) => r.json());
+      setRadarMsg(`Scanned ${res.scanned_boards} boards — found ${res.matched_count} matching roles.`);
+      onRefresh();
+    } finally {
+      setRadarLoading(false);
+    }
+  };
+
+  const addAtsBoard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!boardForm.slug.trim()) return;
+    await fetch('/api/ats/watchlist/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(boardForm),
+    });
+    setBoardForm({ name: '', ats_type: 'greenhouse', slug: '' });
+    onRefresh();
+  };
+
+  const removeAtsBoard = async (id: string) => {
+    await fetch('/api/ats/watchlist/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    onRefresh();
+  };
+
   const filtered = crmJobs.filter((j) => {
     if (portalFilter !== 'All' && j.portal !== portalFilter) return false;
     if (view === 'followup' && !j.needs_followup) return false;
@@ -116,6 +156,9 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
             <button onClick={() => setView('table')} className={`px-3 py-1.5 rounded-lg font-medium ${view === 'table' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}>Master Table</button>
             <button onClick={() => setView('followup')} className={`px-3 py-1.5 rounded-lg font-medium ${view === 'followup' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'}`}>
               Follow-Ups Due ({staleCount})
+            </button>
+            <button onClick={() => setView('radar')} className={`px-3 py-1.5 rounded-lg font-medium ${view === 'radar' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
+              ATS Radar ({atsJobs.length})
             </button>
           </div>
           <button
@@ -169,6 +212,73 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
           className="bg-slate-900 border border-white/10 rounded-xl px-3 py-1.5 text-xs w-60"
         />
       </div>
+
+      {view === 'radar' && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold">Direct Company Career-Page Radar (Greenhouse / Lever / Ashby)</div>
+                <div className="text-slate-400">Bypass crowded job boards by pulling matching roles straight from company ATS APIs.</div>
+              </div>
+              <button
+                disabled={radarLoading}
+                onClick={scanAtsBoards}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
+              >
+                {radarLoading ? 'Scanning Boards...' : 'Scan Career Boards Now'}
+              </button>
+            </div>
+            {radarMsg && <div className="text-emerald-300">{radarMsg}</div>}
+            <form onSubmit={addAtsBoard} className="flex flex-wrap gap-2">
+              <input placeholder="Company Name" value={boardForm.name} onChange={(e) => setBoardForm({ ...boardForm, name: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5" />
+              <select value={boardForm.ats_type} onChange={(e) => setBoardForm({ ...boardForm, ats_type: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5">
+                <option value="greenhouse">Greenhouse</option>
+                <option value="lever">Lever</option>
+                <option value="ashby">Ashby</option>
+              </select>
+              <input required placeholder="Board slug (e.g. postman)" value={boardForm.slug} onChange={(e) => setBoardForm({ ...boardForm, slug: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5" />
+              <button type="submit" className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10">+ Watch Board</button>
+            </form>
+            <div className="flex flex-wrap gap-1.5">
+              {atsWatchlist.map((b) => (
+                <span key={b.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950 border border-white/10">
+                  <span className="font-medium text-slate-200">{b.name}</span>
+                  <span className="text-[10px] text-slate-400 uppercase">{b.ats_type}</span>
+                  <button onClick={() => removeAtsBoard(b.id)} className="text-slate-500 hover:text-rose-400">✕</button>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2 max-h-[420px] overflow-y-auto">
+            {atsJobs.map((j) => (
+              <div key={j.id} className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-white/10 rounded-xl p-3">
+                <div>
+                  <div className="font-semibold text-white">{j.company} — {j.title}</div>
+                  <div className="text-slate-400">{j.ats_type} · {j.location} {j.updated_at ? `· ${j.updated_at}` : ''}</div>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => onOpenPitch(j.company, j.title, `Company: ${j.company}\nRole: ${j.title}\nLocation: ${j.location}\nApply Link: ${j.url}`)}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white"
+                  >
+                    Pitch
+                  </button>
+                  <a href={j.url} target="_blank" rel="noreferrer" className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+                    Apply Direct ↗
+                  </a>
+                </div>
+              </div>
+            ))}
+            {atsJobs.length === 0 && (
+              <div className="bg-slate-900/50 border border-white/10 rounded-xl p-6 text-center text-slate-400">
+                Click <strong>Scan Career Boards Now</strong> to fetch live frontend/React openings directly from Greenhouse, Lever & Ashby.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {view === 'kanban' && (
         <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
