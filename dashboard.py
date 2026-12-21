@@ -1046,11 +1046,12 @@ def annotate_manual_jobs(jobs: list[dict], company_rejects: dict[str, int] | Non
 
 
 DEFAULT_ATS_WATCHLIST = [
-    {"id": "gh_postman", "name": "Postman", "ats_type": "greenhouse", "slug": "postman"},
-    {"id": "gh_browserstack", "name": "BrowserStack", "ats_type": "greenhouse", "slug": "browserstack"},
-    {"id": "gh_chargebee", "name": "Chargebee", "ats_type": "greenhouse", "slug": "chargebee"},
-    {"id": "gh_groww", "name": "Groww", "ats_type": "lever", "slug": "groww"},
-    {"id": "lv_cred", "name": "CRED", "ats_type": "lever", "slug": "cred"},
+    {"id": "gh_razorpay", "name": "Razorpay", "ats_type": "greenhouse", "slug": "razorpaysoftwareprivatelimited"},
+    {"id": "lv_meesho", "name": "Meesho", "ats_type": "lever", "slug": "meesho"},
+    {"id": "gh_stripe", "name": "Stripe", "ats_type": "greenhouse", "slug": "stripe"},
+    {"id": "gh_gitlab", "name": "GitLab", "ats_type": "greenhouse", "slug": "gitlab"},
+    {"id": "gh_vercel", "name": "Vercel", "ats_type": "greenhouse", "slug": "vercel"},
+    {"id": "ab_notion", "name": "Notion", "ats_type": "ashby", "slug": "notion"},
 ]
 
 
