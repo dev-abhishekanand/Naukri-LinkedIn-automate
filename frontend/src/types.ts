@@ -67,6 +67,18 @@ export interface StatusData {
   offers?: OfferItem[];
   ats_watchlist?: AtsWatchItem[];
   ats_radar_jobs?: AtsRadarJob[];
+  contacts?: ContactItem[];
+  skill_gap_summary?: {
+    top_missing: Array<{ skill: string; count: number }>;
+    suggested_project: { title: string; summary: string };
+  };
+  rejection_insights?: {
+    ghosted_count: number;
+    rejected_count: number;
+    best_portal: string;
+    takeaway: string;
+  };
+  daily_focus?: Array<{ type: string; title: string; subtitle: string; page: NavPage }>;
   health_check?: {
     ok: boolean;
     portals: Record<string, boolean>;
@@ -97,6 +109,15 @@ export type NavPage = 'overview' | 'interviews' | 'pipeline' | 'naukri' | 'linke
 
 export type CrmStage = 'Applied' | 'Cold Outreach' | 'Replied' | 'Assessment' | 'Interviewing' | 'Offer' | 'Rejected';
 
+export interface ContactItem {
+  id: string;
+  name: string;
+  company: string;
+  role: string;
+  linkedin_url: string;
+  email: string;
+}
+
 export interface CrmJobItem {
   key: string;
   portal: string;
@@ -110,6 +131,7 @@ export interface CrmJobItem {
   last_followup_at: string;
   days_since_activity: number;
   needs_followup: boolean;
+  referral_contact?: ContactItem | null;
   notes: string;
 }
 

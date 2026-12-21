@@ -1,5 +1,5 @@
 import React from 'react';
-import { JobItem, PORTAL_META, PortalKey, StatusData, TrackerRow } from '../types';
+import { JobItem, NavPage, PORTAL_META, PortalKey, StatusData, TrackerRow } from '../types';
 
 interface OverviewPageProps {
   status: StatusData | null;
@@ -9,6 +9,7 @@ interface OverviewPageProps {
   post: (url: string, body?: any) => void;
   runPortalApply: (p: PortalKey) => void;
   onOpenPortal: (p: PortalKey) => void;
+  onNavigate: (p: NavPage) => void;
   onOpenSchedule: () => void;
   getPortalData: (p: PortalKey) => {
     appliedToday: number;
@@ -27,6 +28,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   post,
   runPortalApply,
   onOpenPortal,
+  onNavigate,
   onOpenSchedule,
   getPortalData,
   logsEndRef,
@@ -219,6 +221,34 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
             ))}
           </div>
         )}
+        {status?.rejection_insights && (
+          <div className="bg-slate-950/80 border border-white/5 rounded-lg p-2.5 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <span><strong className="text-rose-300">Rejection & Ghosting Pattern:</strong> {status.rejection_insights.takeaway}</span>
+            <span className="text-[11px] text-slate-400">14d+ Silent: {status.rejection_insights.ghosted_count} · Rejected: {status.rejection_insights.rejected_count}</span>
+          </div>
+        )}
+      </div>
+    )}
+
+    {(status?.daily_focus?.length ?? 0) > 0 && (
+      <div className="bg-slate-900/70 border border-indigo-500/30 rounded-xl p-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-indigo-200">Today&apos;s Top 5 High-ROI Moves (Focus Mode)</h2>
+          <span className="text-[11px] text-slate-400">Highest-leverage human actions right now</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+          {status?.daily_focus?.map((mv, idx) => (
+            <button
+              key={idx}
+              onClick={() => onNavigate(mv.page)}
+              className="text-left bg-slate-950 hover:bg-slate-900 border border-white/10 rounded-lg p-2.5 space-y-1 transition"
+            >
+              <div className="text-[10px] font-semibold text-indigo-400 uppercase">{mv.type}</div>
+              <div className="font-medium text-white truncate">{mv.title}</div>
+              <div className="text-[11px] text-slate-400 truncate">{mv.subtitle}</div>
+            </button>
+          ))}
+        </div>
       </div>
     )}
   </>

@@ -254,6 +254,7 @@ export default function App() {
             post={post}
             runPortalApply={runPortalApply}
             onOpenPortal={(p) => { setPage(p); setWsTab('manual'); }}
+            onNavigate={(p) => setPage(p)}
             onOpenSchedule={() => setScheduleOpen(true)}
             getPortalData={getPortalData}
             logsEndRef={logsEndRef}
@@ -281,6 +282,7 @@ export default function App() {
             crmJobs={status?.crm_jobs || []}
             atsWatchlist={status?.ats_watchlist || []}
             atsJobs={status?.ats_radar_jobs || []}
+            contacts={status?.contacts || []}
             onRefresh={fetchStatus}
             onOpenPitch={(company, role, contextText) => {
               setJdText(contextText);

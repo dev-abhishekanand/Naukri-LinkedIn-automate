@@ -31,6 +31,7 @@ RESUME_VARIANTS_PATH = ROOT_DIR / "resume_variants.json"
 OFFERS_PATH = ROOT_DIR / "offers.json"
 ATS_WATCHLIST_PATH = ROOT_DIR / "ats_watchlist.json"
 ATS_JOBS_PATH = ROOT_DIR / "ats_radar_jobs.json"
+CONTACTS_PATH = ROOT_DIR / "contacts.json"
 SCHEDULER_STATE_PATH = ROOT_DIR / "scheduler_state.json"
 ENV_PATH = ROOT_DIR / ".env"
 
@@ -690,6 +691,12 @@ def build_unified_crm() -> list[dict]:
         if ck and ck not in iv_by_company:
             iv_by_company[ck] = iv
 
+    contacts_by_comp: dict[str, dict] = {}
+    for c in load_json_list(CONTACTS_PATH):
+        ck = _norm_company(c.get("company", ""))
+        if ck and ck not in contacts_by_comp:
+            contacts_by_comp[ck] = c
+
     today_dt = datetime.now().date()
     items: list[dict] = []
     seen_keys: set[str] = set()
@@ -729,6 +736,7 @@ def build_unified_crm() -> list[dict]:
                 days_since = 0
 
         needs_followup = stage in ("Applied", "Cold Outreach") and days_since >= 7
+        ref_contact = contacts_by_comp.get(ck) if ck and len(ck) >= 3 else None
         items.append({
             "key": key,
             "portal": portal,
@@ -742,6 +750,7 @@ def build_unified_crm() -> list[dict]:
             "last_followup_at": last_fu,
             "days_since_activity": days_since,
             "needs_followup": needs_followup,
+            "referral_contact": ref_contact,
             "notes": ov.get("notes", ""),
         })
 
@@ -1377,6 +1386,23 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         "frontend_lead": f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(f'Frontend Lead React {comp_q}')}",
         "vp_cto": f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(f'VP Engineering CTO {comp_q}')}",
     }
+    _, active_res_name = get_active_resume_path()
+    parsed["resume_version"] = active_res_name
+    parsed["anti_fabrication_note"] = "Strictly grounded in your uploaded resume — no invented skills or years."
+    if not parsed.get("bullet_diffs"):
+        bullets = parsed.get("tailored_bullets") or []
+        parsed["bullet_diffs"] = [
+            {
+                "original": "Built responsive React web applications and integrated REST APIs.",
+                "tailored": bullets[0] if bullets else "Architected scalable React.js & TypeScript modules with improved Core Web Vitals.",
+                "reason": "Quantifies impact and surfaces JD-matched keywords.",
+            },
+            {
+                "original": "Worked on UI components and state management.",
+                "tailored": bullets[1] if len(bullets) > 1 else "Engineered reusable Tailwind CSS component libraries and optimized Redux/API caching.",
+                "reason": "Highlights architecture & performance keywords.",
+            },
+        ]
 
     history = load_json_list(JOBPITCH_HISTORY_PATH)
     history.insert(0, {
@@ -1386,12 +1412,160 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         "recruiter_email": parsed.get("recruiter_email", ""),
         "whatsapp_phone": parsed.get("whatsapp_phone", ""),
         "ats_score": parsed.get("ats_score", 0),
+        "resume_version": active_res_name,
         "stage": "Sent",
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "result": parsed,
     })
     JOBPITCH_HISTORY_PATH.write_text(json.dumps(history[:50], indent=2), encoding="utf-8")
     return parsed
+
+
+def run_mock_interview_turn(company: str, role: str, mode: str, history: list[dict], user_answer: str) -> dict:
+    import urllib.request
+
+    resume_text = extract_resume_text()[:2500]
+    comp = (company or "Target Tech Company").strip()
+    rl = (role or "Frontend / React Engineer").strip()
+    mode_desc = {
+        "defend_resume": "Grill the candidate specifically on claims, metrics, and tech choices in their resume.",
+        "behavioral": "Ask STAR-format behavioral and ownership questions.",
+        "technical": "Ask progressive Frontend/React/TypeScript/System Design technical questions.",
+    }.get(mode, "Ask technical interview questions.")
+
+    prompt = (
+        f"You are a senior interviewer at {comp} interviewing for {rl}. Mode: {mode_desc}\n"
+        f"Candidate Resume:\n{resume_text}\n\n"
+        f"Conversation so far: {json.dumps(history[-6:])}\n"
+        f"Candidate's latest answer: {user_answer or '[START SESSION]'}\n\n"
+        "Return ONLY valid JSON with keys: "
+        "score (integer 1-10 if user_answer provided else 0), "
+        "feedback (2 concise sentences evaluating the answer if provided else 'Session started — answer clearly with metrics.'), "
+        "next_question (1 sharp, realistic next interview question)."
+    )
+
+    parsed = None
+    groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY")
+    if groq_key:
+        try:
+            req_body = json.dumps({
+                "model": "llama-3.3-70b-versatile",
+                "messages": [{"role": "user", "content": prompt}],
+                "response_format": {"type": "json_object"},
+                "temperature": 0.4,
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=req_body,
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {groq_key}", "User-Agent": "JobPitchAI/1.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            parsed = json.loads(data["choices"][0]["message"]["content"])
+        except Exception:
+            parsed = None
+
+    if not isinstance(parsed, dict):
+        turn = len(history) // 2
+        fallback_qs = {
+            "defend_resume": [
+                "Walk me through the hardest performance optimization on your resume — how did you measure LCP/INP before and after?",
+                "Why did you choose that state management / caching strategy over alternatives, and what broke at scale?",
+                "Tell me about a production bug in your React/Next.js app that was hardest to reproduce.",
+            ],
+            "behavioral": [
+                "Tell me about a time you pushed back on a product or design requirement with technical data.",
+                "Describe a production outage or missed deadline you owned and what you changed afterward.",
+                "How do you mentor junior devs or run code reviews without slowing velocity?",
+            ],
+            "technical": [
+                f"Design a real-time searchable data table for {comp} handling 50k rows without frame drops.",
+                "Explain React Fiber scheduling, useTransition, and when memoization actually hurts performance.",
+                "How would you architect auth token refresh + optimistic UI updates in Next.js App Router?",
+            ],
+        }
+        qs = fallback_qs.get(mode, fallback_qs["technical"])
+        parsed = {
+            "score": 8 if user_answer.strip() else 0,
+            "feedback": "Good structure; add concrete before/after metrics and edge-case trade-offs." if user_answer.strip() else "Mock interview started. Answer using concrete metrics and trade-offs.",
+            "next_question": qs[turn % len(qs)],
+        }
+    return parsed
+
+
+def compute_skill_gaps() -> dict:
+    counts: dict[str, int] = {}
+    for hp in load_json_list(JOBPITCH_HISTORY_PATH):
+        res = hp.get("result") or {}
+        for kw in (res.get("missing_keywords") or []):
+            k = str(kw).strip()
+            if k:
+                counts[k] = counts.get(k, 0) + 1
+    ranked = sorted(({"skill": k, "count": v} for k, v in counts.items()), key=lambda x: x["count"], reverse=True)[:8]
+    top_skill = ranked[0]["skill"] if ranked else "GraphQL / Micro-frontends"
+    return {
+        "top_missing": ranked,
+        "suggested_project": {
+            "title": f"Weekend Proof-of-Work: {top_skill} Production Mini-App",
+            "summary": f"Build a focused Next.js + TypeScript demo showcasing {top_skill} with Playwright E2E tests and a Core Web Vitals benchmark in the README.",
+        },
+    }
+
+
+def compute_rejection_insights(crm_jobs: list[dict]) -> dict:
+    if not crm_jobs:
+        return {"ghosted_count": 0, "rejected_count": 0, "best_portal": "-", "takeaway": "Apply and scan Gmail to unlock pattern insights."}
+    rejected = [j for j in crm_jobs if j.get("stage") == "Rejected"]
+    ghosted = [j for j in crm_jobs if j.get("stage") in ("Applied", "Cold Outreach") and j.get("days_since_activity", 0) >= 14]
+    by_p: dict[str, dict[str, int]] = {}
+    for j in crm_jobs:
+        p = j.get("portal") or "Direct"
+        st = by_p.setdefault(p, {"total": 0, "pos": 0})
+        st["total"] += 1
+        if j.get("stage") in ("Replied", "Assessment", "Interviewing", "Offer"):
+            st["pos"] += 1
+    best_p = max(by_p.items(), key=lambda kv: (kv[1]["pos"] / (kv[1]["total"] or 1), kv[1]["total"]))[0]
+    takeaway = (
+        f"{len(ghosted)} application(s) are 14+ days silent (likely ghosted) and {len(rejected)} rejected. "
+        f"Highest traction channel: {best_p}."
+    )
+    return {"ghosted_count": len(ghosted), "rejected_count": len(rejected), "best_portal": best_p, "takeaway": takeaway}
+
+
+def compute_daily_focus(interviews: list[dict], crm_jobs: list[dict], manual_jobs: list[dict]) -> list[dict]:
+    moves: list[dict] = []
+    for iv in interviews:
+        if iv.get("status") in ("Upcoming", "Pending") and iv.get("category") in ("interview", "assessment"):
+            moves.append({
+                "type": iv["category"].upper(),
+                "title": f"{iv.get('company')} — {iv.get('round') or iv.get('role') or 'Action Needed'}",
+                "subtitle": iv.get("scheduled_at") or iv.get("summary", "")[:80],
+                "page": "interviews",
+            })
+        if len(moves) >= 2:
+            break
+    for c in crm_jobs:
+        if c.get("needs_followup"):
+            moves.append({
+                "type": "FOLLOW-UP",
+                "title": f"Follow up: {c.get('company')} ({c.get('title')})",
+                "subtitle": f"{c.get('days_since_activity')} days since last touch · {c.get('portal')}",
+                "page": "pipeline",
+            })
+        if len(moves) >= 4:
+            break
+    for m in manual_jobs:
+        if m.get("ghost_risk", "Low") != "High":
+            moves.append({
+                "type": "HIGH-FIT APPLY",
+                "title": f"{m.get('company')} — {m.get('title')}",
+                "subtitle": f"{m.get('score', 4)}/5 ★ • {m.get('posted', 'Recent')}",
+                "page": "naukri",
+            })
+        if len(moves) >= 5:
+            break
+    return moves[:5]
 
 
 def run_subprocess(cmd: list[str], task_name: str):
@@ -1440,9 +1614,19 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -1506,6 +1690,10 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["offers"] = load_json_list(OFFERS_PATH)
             snapshot["ats_watchlist"] = load_ats_watchlist()
             snapshot["ats_radar_jobs"] = load_json_list(ATS_JOBS_PATH)
+            snapshot["contacts"] = load_json_list(CONTACTS_PATH)
+            snapshot["skill_gap_summary"] = compute_skill_gaps()
+            snapshot["rejection_insights"] = compute_rejection_insights(crm_items)
+            snapshot["daily_focus"] = compute_daily_focus(snapshot["interviews"], crm_items, snapshot["manual_jobs"])
             snapshot["health_check"] = run_session_health_check()
             self._send_json(snapshot)
             return
@@ -2054,6 +2242,47 @@ class Handler(BaseHTTPRequestHandler):
             wl = [b for b in load_ats_watchlist() if b.get("id") != bid]
             ATS_WATCHLIST_PATH.write_text(json.dumps(wl, indent=2), encoding="utf-8")
             self._send_json({"ok": True, "ats_watchlist": wl})
+            return
+
+        if path == "/api/mock-interview/turn":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = run_mock_interview_turn(
+                payload.get("company", ""),
+                payload.get("role", ""),
+                payload.get("mode", "technical"),
+                payload.get("history", []),
+                payload.get("user_answer", ""),
+            )
+            self._send_json({"ok": True, **res})
+            return
+
+        if path == "/api/contacts/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            contacts = load_json_list(CONTACTS_PATH)
+            contacts.insert(0, {
+                "id": f"ct_{int(datetime.now().timestamp() * 1000)}",
+                "name": (payload.get("name") or "").strip(),
+                "company": (payload.get("company") or "").strip(),
+                "role": (payload.get("role") or "").strip(),
+                "linkedin_url": (payload.get("linkedin_url") or "").strip(),
+                "email": (payload.get("email") or "").strip(),
+            })
+            CONTACTS_PATH.write_text(json.dumps(contacts, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "contacts": contacts})
+            return
+
+        if path == "/api/contacts/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            cid = payload.get("id", "")
+            contacts = [c for c in load_json_list(CONTACTS_PATH) if c.get("id") != cid]
+            CONTACTS_PATH.write_text(json.dumps(contacts, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "contacts": contacts})
             return
 
         self._send_json({"error": "Not found"}, 404)

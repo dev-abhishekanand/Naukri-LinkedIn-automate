@@ -129,6 +129,20 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
               Clear
             </button>
           </div>
+          {status?.skill_gap_summary && (status.skill_gap_summary.top_missing?.length ?? 0) > 0 && (
+            <div className="bg-slate-950/80 border border-white/10 rounded-lg p-3 space-y-1.5 text-xs">
+              <div className="font-semibold text-amber-300">Recurring Skill Gaps & Weekend Proof-of-Work</div>
+              <div className="flex flex-wrap gap-1">
+                {status.skill_gap_summary.top_missing.map((g) => (
+                  <span key={g.skill} className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-200 text-[10px]">
+                    {g.skill} ({g.count}x)
+                  </span>
+                ))}
+              </div>
+              <div className="text-[11px] text-slate-300 font-medium">{status.skill_gap_summary.suggested_project.title}</div>
+              <div className="text-[11px] text-slate-400">{status.skill_gap_summary.suggested_project.summary}</div>
+            </div>
+          )}
         </div>
 
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
@@ -425,6 +439,19 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
                       <li key={idx}>{b}</li>
                     ))}
                   </ul>
+                  {jpResult.bullet_diffs?.length > 0 && (
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-emerald-300">
+                        ATS Visual Diff ({jpResult.resume_version || 'Active Resume'} · {jpResult.anti_fabrication_note || 'No fabricated skills'})
+                      </div>
+                      {jpResult.bullet_diffs.map((df: any, i: number) => (
+                        <div key={i} className="bg-slate-900/80 p-2 rounded border border-white/5 text-[11px] space-y-0.5">
+                          <div className="text-rose-300/80 line-through">- {df.original}</div>
+                          <div className="text-emerald-300">+ {df.tailored}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

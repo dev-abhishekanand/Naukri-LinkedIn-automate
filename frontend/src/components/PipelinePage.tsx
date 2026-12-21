@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { AtsRadarJob, AtsWatchItem, CrmJobItem, CrmStage } from '../types';
+import { AtsRadarJob, AtsWatchItem, ContactItem, CrmJobItem, CrmStage } from '../types';
 
 interface PipelinePageProps {
   crmJobs: CrmJobItem[];
   atsWatchlist: AtsWatchItem[];
   atsJobs: AtsRadarJob[];
+  contacts: ContactItem[];
   onRefresh: () => void;
   onOpenPitch: (company: string, role: string, contextText: string) => void;
   copyText: (label: string, text: string) => void;
@@ -26,17 +27,19 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
   crmJobs,
   atsWatchlist,
   atsJobs,
+  contacts,
   onRefresh,
   onOpenPitch,
   copyText,
 }) => {
-  const [view, setView] = useState<'kanban' | 'table' | 'followup' | 'radar'>('kanban');
+  const [view, setView] = useState<'kanban' | 'table' | 'followup' | 'radar' | 'network'>('kanban');
   const [portalFilter, setPortalFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [fuMsg, setFuMsg] = useState('');
   const [radarLoading, setRadarLoading] = useState(false);
   const [radarMsg, setRadarMsg] = useState('');
   const [boardForm, setBoardForm] = useState({ name: '', ats_type: 'greenhouse', slug: '' });
+  const [contactForm, setContactForm] = useState({ name: '', company: '', role: '', linkedin_url: '', email: '' });
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({
     company: '',
@@ -128,6 +131,27 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
     onRefresh();
   };
 
+  const addContact = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contactForm.name.trim() || !contactForm.company.trim()) return;
+    await fetch('/api/contacts/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(contactForm),
+    });
+    setContactForm({ name: '', company: '', role: '', linkedin_url: '', email: '' });
+    onRefresh();
+  };
+
+  const deleteContact = async (id: string) => {
+    await fetch('/api/contacts/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    onRefresh();
+  };
+
   const filtered = crmJobs.filter((j) => {
     if (portalFilter !== 'All' && j.portal !== portalFilter) return false;
     if (view === 'followup' && !j.needs_followup) return false;
@@ -159,6 +183,9 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
             </button>
             <button onClick={() => setView('radar')} className={`px-3 py-1.5 rounded-lg font-medium ${view === 'radar' ? 'bg-emerald-600 text-white' : 'text-slate-400'}`}>
               ATS Radar ({atsJobs.length})
+            </button>
+            <button onClick={() => setView('network')} className={`px-3 py-1.5 rounded-lg font-medium ${view === 'network' ? 'bg-purple-600 text-white' : 'text-slate-400'}`}>
+              Referrals ({contacts.length})
             </button>
           </div>
           <button
@@ -212,6 +239,36 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
           className="bg-slate-900 border border-white/10 rounded-xl px-3 py-1.5 text-xs w-60"
         />
       </div>
+
+      {view === 'network' && (
+        <div className="space-y-4 text-xs">
+          <form onSubmit={addContact} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-6 gap-2">
+            <input required placeholder="Name *" value={contactForm.name} onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input required placeholder="Company *" value={contactForm.company} onChange={(e) => setContactForm({ ...contactForm, company: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input placeholder="Role (e.g. SDE-2)" value={contactForm.role} onChange={(e) => setContactForm({ ...contactForm, role: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input placeholder="LinkedIn URL" value={contactForm.linkedin_url} onChange={(e) => setContactForm({ ...contactForm, linkedin_url: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <input placeholder="Email" value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+            <button type="submit" className="px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold">+ Add Contact</button>
+          </form>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {contacts.map((c) => (
+              <div key={c.id} className="bg-slate-900/70 border border-white/10 rounded-xl p-3 flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="font-semibold text-white">{c.name} <span className="text-purple-300">@ {c.company}</span></div>
+                  <div className="text-slate-400">{c.role || 'Team Member'} {c.email ? `· ${c.email}` : ''}</div>
+                  {c.linkedin_url && <a href={c.linkedin_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline inline-block">LinkedIn ↗</a>}
+                </div>
+                <button onClick={() => deleteContact(c.id)} className="text-slate-500 hover:text-rose-400">✕</button>
+              </div>
+            ))}
+            {contacts.length === 0 && (
+              <div className="col-span-full bg-slate-900/50 border border-white/10 rounded-xl p-6 text-center text-slate-400">
+                Add past colleagues, alumni, or recruiters here — matching companies in your Pipeline CRM will automatically highlight your referral contact!
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {view === 'radar' && (
         <div className="space-y-4 text-xs">
@@ -298,6 +355,11 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">{j.portal}</span>
                       </div>
                       <div className="text-slate-300 truncate">{j.title}</div>
+                      {j.referral_contact && (
+                        <div className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 truncate">
+                          Referral: {j.referral_contact.name}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-[10px] text-slate-500">
                         <span>{j.date || '-'}</span>
                         {j.needs_followup && <span className="text-amber-400 font-medium">{j.days_since_activity}d stale</span>}
