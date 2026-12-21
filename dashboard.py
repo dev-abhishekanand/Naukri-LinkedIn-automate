@@ -1392,6 +1392,8 @@ def scan_telegram_channels() -> dict:
 
     SESSIONS_DIR.mkdir(exist_ok=True)
     session_path = str(SESSIONS_DIR / "telegram")
+    import asyncio
+    asyncio.set_event_loop(asyncio.new_event_loop())
     existing = load_json_list(FREELANCE_LEADS_PATH)
     seen_sigs = {x.get("raw_text", "")[:120] for x in existing}
     keywords = ("react", "next", "frontend", "front-end", "typescript", "javascript", "node", "web dev", "website", "landing page", "full stack", "fullstack", "ui")
@@ -1413,6 +1415,75 @@ def scan_telegram_channels() -> dict:
                     analyze_freelance_lead(txt, uname)
                     added += 1
     return {"ok": True, "added": added, "freelance_leads": load_json_list(FREELANCE_LEADS_PATH)}
+
+
+tg_login_state: dict = {"phone": "", "phone_code_hash": ""}
+
+
+def tg_send_code(phone: str) -> dict:
+    import asyncio
+    from telethon.sync import TelegramClient
+
+    api_id = _get_env_or_profile("tg_api_id", "TG_API_ID")
+    api_hash = _get_env_or_profile("tg_api_hash", "TG_API_HASH")
+    if not api_id or not api_hash:
+        return {"ok": False, "error": "Missing TG_API_ID or TG_API_HASH in .env"}
+    SESSIONS_DIR.mkdir(exist_ok=True)
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    with TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash) as client:
+        if client.is_user_authorized():
+            return {"ok": True, "already_authorized": True, "message": "Telegram already connected!"}
+        res = client.send_code_request(phone.strip())
+        tg_login_state["phone"] = phone.strip()
+        tg_login_state["phone_code_hash"] = res.phone_code_hash
+    return {"ok": True, "message": "OTP sent to your Telegram app!"}
+
+
+def tg_verify_code(code: str, phone: str = "", password: str = "") -> dict:
+    import asyncio
+    from telethon.errors import SessionPasswordNeededError
+    from telethon.sync import TelegramClient
+
+    api_id = _get_env_or_profile("tg_api_id", "TG_API_ID")
+    api_hash = _get_env_or_profile("tg_api_hash", "TG_API_HASH")
+    ph = (phone or tg_login_state.get("phone") or "").strip()
+    pch = tg_login_state.get("phone_code_hash") or ""
+    if not ph or not code.strip():
+        return {"ok": False, "error": "Phone and OTP code are required"}
+    SESSIONS_DIR.mkdir(exist_ok=True)
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    with TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash) as client:
+        try:
+            client.sign_in(phone=ph, code=code.strip(), phone_code_hash=pch or None)
+        except SessionPasswordNeededError:
+            if not password:
+                return {"ok": False, "needs_2fa": True, "error": "2FA password required"}
+            client.sign_in(password=password)
+    return {"ok": True, "message": "Telegram connected successfully!"}
+
+
+def tg_list_dialogs() -> dict:
+    import asyncio
+    from telethon.sync import TelegramClient
+
+    api_id = _get_env_or_profile("tg_api_id", "TG_API_ID")
+    api_hash = _get_env_or_profile("tg_api_hash", "TG_API_HASH")
+    if not api_id or not api_hash:
+        return {"ok": False, "error": "Missing TG_API_ID / TG_API_HASH"}
+    SESSIONS_DIR.mkdir(exist_ok=True)
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    with TelegramClient(str(SESSIONS_DIR / "telegram"), int(api_id), api_hash) as client:
+        if not client.is_user_authorized():
+            return {"ok": False, "error": "Telegram not connected yet — verify OTP first."}
+        items = []
+        for d in client.iter_dialogs(limit=120):
+            if d.is_channel or d.is_group:
+                uname = getattr(d.entity, "username", None)
+                items.append({
+                    "title": d.name,
+                    "username": f"@{uname}" if uname else str(d.id),
+                })
+        return {"ok": True, "dialogs": items}
 
 
 def scan_remote_freelance_boards() -> dict:
@@ -2143,7 +2214,13 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["freelance_portfolio"] = load_freelance_portfolio()
             snapshot["freelance_remote_jobs"] = load_json_list(FREELANCE_REMOTE_PATH)
             snapshot["telegram_ready"] = bool(_get_env_or_profile("tg_api_id", "TG_API_ID") and _get_env_or_profile("tg_api_hash", "TG_API_HASH"))
+            snapshot["telegram_connected"] = (SESSIONS_DIR / "telegram.session").exists()
             self._send_json(snapshot)
+            return
+
+        if path == "/api/freelance/telegram/dialogs":
+            res = tg_list_dialogs()
+            self._send_json(res, 200 if res.get("ok") else 400)
             return
 
         if path == "/portfolio":
@@ -2881,6 +2958,22 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/freelance/telegram/scan":
             res = scan_telegram_channels()
+            self._send_json(res, 200 if res.get("ok") else 400)
+            return
+
+        if path == "/api/freelance/telegram/send-code":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = tg_send_code(payload.get("phone", ""))
+            self._send_json(res, 200 if res.get("ok") else 400)
+            return
+
+        if path == "/api/freelance/telegram/verify-code":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = tg_verify_code(payload.get("code", ""), payload.get("phone", ""), payload.get("password", ""))
             self._send_json(res, 200 if res.get("ok") else 400)
             return
 

@@ -32,6 +32,11 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
   const [analyzing, setAnalyzing] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
   const [chInput, setChInput] = useState('');
+  const [tgPhone, setTgPhone] = useState('+91');
+  const [tgCode, setTgCode] = useState('');
+  const [tg2fa, setTg2fa] = useState('');
+  const [tgAuthMsg, setTgAuthMsg] = useState('');
+  const [dialogs, setDialogs] = useState<Array<{ title: string; username: string }>>([]);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskProject, setTaskProject] = useState('');
   const [pfDraft, setPfDraft] = useState<FreelancePortfolio>(
@@ -191,6 +196,44 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id }),
+    });
+    onRefresh();
+  };
+
+  const sendTgOtp = async () => {
+    setTgAuthMsg('');
+    const res = await fetch('/api/freelance/telegram/send-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: tgPhone }),
+    }).then((r) => r.json());
+    setTgAuthMsg(res.message || res.error || '');
+    onRefresh();
+  };
+
+  const verifyTgOtp = async () => {
+    setTgAuthMsg('');
+    const res = await fetch('/api/freelance/telegram/verify-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: tgPhone, code: tgCode, password: tg2fa }),
+    }).then((r) => r.json());
+    setTgAuthMsg(res.message || res.error || '');
+    onRefresh();
+  };
+
+  const loadJoinedChannels = async () => {
+    setTgAuthMsg('');
+    const res = await fetch('/api/freelance/telegram/dialogs').then((r) => r.json());
+    if (res.ok) setDialogs(res.dialogs || []);
+    else setTgAuthMsg(res.error || 'Could not load joined channels');
+  };
+
+  const watchSpecific = async (username: string) => {
+    await fetch('/api/freelance/channels/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username }),
     });
     onRefresh();
   };
@@ -505,6 +548,28 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
               <input required value={chInput} onChange={(e) => setChInput(e.target.value)} placeholder="@channel_username or invite slug" className="flex-1 bg-slate-950 border border-white/10 rounded-lg p-2" />
               <button type="submit" className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">+ Watch</button>
             </form>
+            <div className="bg-slate-950 border border-white/10 rounded-lg p-3 space-y-2">
+              <div className="font-medium text-slate-200">One-Time Telegram Login (for Auto-Scanning)</div>
+              <div className="flex flex-wrap gap-2">
+                <input value={tgPhone} onChange={(e) => setTgPhone(e.target.value)} placeholder="+91XXXXXXXXXX" className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 w-36" />
+                <button type="button" onClick={sendTgOtp} className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">Send OTP</button>
+                <input value={tgCode} onChange={(e) => setTgCode(e.target.value)} placeholder="OTP Code" className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 w-24" />
+                <input type="password" value={tg2fa} onChange={(e) => setTg2fa(e.target.value)} placeholder="2FA (if any)" className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 w-24" />
+                <button type="button" onClick={verifyTgOtp} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Verify</button>
+                <button type="button" onClick={loadJoinedChannels} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10">Load My Channels</button>
+              </div>
+              {tgAuthMsg && <div className="text-emerald-400">{tgAuthMsg}</div>}
+              {dialogs.length > 0 && (
+                <div className="max-h-36 overflow-y-auto space-y-1 pt-1">
+                  {dialogs.map((d) => (
+                    <div key={d.username} className="flex items-center justify-between text-[11px] bg-slate-900 px-2 py-1 rounded">
+                      <span className="truncate">{d.title} ({d.username})</span>
+                      <button type="button" onClick={() => watchSpecific(d.username)} className="text-indigo-400 hover:underline shrink-0 ml-2">+ Watch</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="space-y-1.5">
               {channels.map((c) => (
                 <div key={c.id} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-3 py-2">
