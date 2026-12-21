@@ -345,11 +345,50 @@ def extract_resume_text() -> str:
         return ""
 
 
+def _extract_apply_url(jd_text: str) -> str:
+    import re
+
+    urls = [u.rstrip(".,;:!?") for u in re.findall(r"https?://[^\s<>\"'\)\]]+", jd_text or "")]
+    if not urls:
+        return ""
+    priority_re = re.compile(
+        r"(apply|career|jobs?|greenhouse|lever|workday|ashby|naukri|instahyre|hirist|wellfound|cutshort|forms\.gle|docs\.google\.com/forms)",
+        re.I,
+    )
+    for u in urls:
+        if priority_re.search(u):
+            return u
+    return urls[0]
+
+
+def _finalize_job_pitch_action(jd_text: str, parsed: dict) -> dict:
+    apply_url = (parsed.get("apply_url") or "").strip() or _extract_apply_url(jd_text)
+    parsed["apply_url"] = apply_url
+
+    rec_email = (parsed.get("recruiter_email") or "").strip()
+    wa_phone = (parsed.get("whatsapp_phone") or "").strip()
+    jd_low = (jd_text or "").lower()
+
+    action = (parsed.get("recommended_action") or "").strip().lower()
+    if action not in ("email", "whatsapp", "apply_link", "linkedin_dm"):
+        if rec_email:
+            action = "email"
+        elif wa_phone or "whatsapp" in jd_low:
+            action = "whatsapp"
+        elif apply_url:
+            action = "apply_link"
+        else:
+            action = "linkedin_dm"
+    parsed["recommended_action"] = action
+    return parsed
+
+
 def _offline_job_pitch_fallback(jd_text: str, prof: dict, resume_text: str) -> dict:
     import re
 
     email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", jd_text)
     phone_m = re.search(r"(?:\+?91[\s-]?)?[6-9]\d{9}", jd_text)
+    apply_url = _extract_apply_url(jd_text)
     lines = [ln.strip() for ln in jd_text.splitlines() if ln.strip()]
     role = lines[0][:60] if lines else "Frontend / React Developer"
     company = lines[1][:50] if len(lines) > 1 else "Your Team"
@@ -368,11 +407,12 @@ def _offline_job_pitch_fallback(jd_text: str, prof: dict, resume_text: str) -> d
     exp = prof.get("experience_years") or 3.5
     resume_link = prof.get("resume_link") or ""
 
-    return {
+    return _finalize_job_pitch_action(jd_text, {
         "company": company,
         "role": role,
         "recruiter_email": email_m.group(0) if email_m else "",
         "whatsapp_phone": phone_m.group(0) if phone_m else "",
+        "apply_url": apply_url,
         "ats_score": ats_score,
         "matched_keywords": matched or skills[:4],
         "missing_keywords": missing,
@@ -411,7 +451,7 @@ def _offline_job_pitch_fallback(jd_text: str, prof: dict, resume_text: str) -> d
             {"question": "How do you handle authentication & protected routes in Next.js?", "tip": "Cover middleware, HTTP-only cookies, and SSR session checks."},
             {"question": "Walk through a challenging performance bug you fixed.", "tip": "Use STAR format with concrete before/after metrics."},
         ],
-    }
+    })
 
 
 def _call_groq_job_pitch(prompt: str, jd_text: str, resume_text: str) -> dict | None:
@@ -442,7 +482,7 @@ def _call_groq_job_pitch(prompt: str, jd_text: str, resume_text: str) -> dict | 
     return json.loads(data["choices"][0]["message"]["content"])
 
 
-def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "image/png") -> dict:
+def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "image/png", auto_draft: bool = False) -> dict:
     import urllib.request
 
     prof = load_profile()
@@ -455,7 +495,9 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         f"You are JobPitch AI helping a Frontend/React Engineer ({exp} yrs exp, skills: {skills}, "
         f"resume: {resume_link}). Analyze the job post (text and/or image) against the candidate's resume below "
         "and return ONLY valid JSON with keys: "
-        "company, role, recruiter_email, whatsapp_phone, ats_score (0-100 integer), "
+        "company, role, recruiter_email, whatsapp_phone, apply_url (career/application URL if present else empty string), "
+        "recommended_action (one of: 'email', 'whatsapp', 'apply_link', 'linkedin_dm' based on contact/link found or channel requested), "
+        "ats_score (0-100 integer), "
         "matched_keywords (array of strings), missing_keywords (array of strings), "
         "direct_subject, direct_body, referral_subject, referral_body, linkedin_dm, whatsapp_msg, "
         "followup_subject, followup_body, tailored_bullets (array of 4 ATS-optimized resume bullet strings incorporating missing_keywords), "
@@ -496,6 +538,18 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
 
     if parsed is None:
         parsed = _offline_job_pitch_fallback(jd_text, prof, resume_text)
+    else:
+        parsed = _finalize_job_pitch_action(jd_text, parsed)
+
+    if auto_draft and parsed.get("recruiter_email"):
+        try:
+            parsed["auto_draft_status"] = create_gmail_draft(
+                parsed["recruiter_email"],
+                parsed.get("direct_subject", ""),
+                parsed.get("direct_body", ""),
+            )
+        except Exception as exc:
+            parsed["auto_draft_status"] = f"Auto-draft failed: {exc}"
 
     history = load_json_list(JOBPITCH_HISTORY_PATH)
     history.insert(0, {
@@ -714,6 +768,7 @@ class Handler(BaseHTTPRequestHandler):
                     payload.get("jd_text", ""),
                     payload.get("image_base64", ""),
                     payload.get("image_mime", "image/png"),
+                    bool(payload.get("auto_draft", False)),
                 )
                 self._send_json({"ok": True, "result": result})
             except Exception as exc:

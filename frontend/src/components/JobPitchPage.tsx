@@ -14,6 +14,8 @@ interface JobPitchPageProps {
   jpResult: any;
   setJpResult: (r: any) => void;
   draftMsg: string;
+  autoDraft: boolean;
+  setAutoDraft: (b: boolean) => void;
   tplCompany: string;
   setTplCompany: (s: string) => void;
   tplRole: string;
@@ -42,6 +44,8 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
   jpResult,
   setJpResult,
   draftMsg,
+  autoDraft,
+  setAutoDraft,
   tplCompany,
   setTplCompany,
   tplRole,
@@ -97,6 +101,15 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
             className="w-full bg-slate-950 border border-white/10 rounded-lg p-3 text-xs"
           />
           {jpError && <div className="text-xs text-rose-400">{jpError}</div>}
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoDraft}
+              onChange={(e) => setAutoDraft(e.target.checked)}
+              className="rounded border-white/20 bg-slate-950 text-indigo-500"
+            />
+            <span>Auto-create Gmail Draft (with resume attached) if recruiter email is found</span>
+          </label>
           <div className="flex gap-2">
             <button
               disabled={jpLoading || (!jdText.trim() && !jdImageB64)}
@@ -141,6 +154,84 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
                 </div>
               </div>
 
+              {(() => {
+                const action = jpResult.recommended_action || (jpResult.recruiter_email ? 'email' : jpResult.whatsapp_phone ? 'whatsapp' : jpResult.apply_url ? 'apply_link' : 'linkedin_dm');
+                const meta: Record<string, { label: string; desc: string; badge: string }> = {
+                  email: {
+                    label: 'Recommended: Send Direct Email',
+                    desc: `Recruiter email detected (${jpResult.recruiter_email || 'found'}). Draft or send directly with resume attached.`,
+                    badge: 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200',
+                  },
+                  whatsapp: {
+                    label: 'Recommended: Send WhatsApp Message',
+                    desc: jpResult.whatsapp_phone ? `WhatsApp contact detected (${jpResult.whatsapp_phone}).` : 'WhatsApp outreach requested in the post.',
+                    badge: 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200',
+                  },
+                  apply_link: {
+                    label: 'Recommended: Apply via Job Link',
+                    desc: 'Application link found in the JD — apply directly on the portal, then follow up on LinkedIn.',
+                    badge: 'bg-amber-500/20 border-amber-500/40 text-amber-200',
+                  },
+                  linkedin_dm: {
+                    label: 'Recommended: Reach Out via LinkedIn DM',
+                    desc: 'No direct email, phone, or apply link found — message the recruiter on LinkedIn.',
+                    badge: 'bg-sky-500/20 border-sky-500/40 text-sky-200',
+                  },
+                };
+                const info = meta[action] || meta.linkedin_dm;
+                return (
+                  <div className={`p-3 rounded-lg border space-y-2 ${info.badge}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-semibold">{info.label}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {jpResult.apply_url && (
+                          <a
+                            href={jpResult.apply_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold"
+                          >
+                            Apply Now ↗
+                          </a>
+                        )}
+                        {action === 'email' && (
+                          <button
+                            onClick={() => createGmailDraft(jpResult.recruiter_email || '', jpResult.direct_subject || '', jpResult.direct_body || '')}
+                            className="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
+                          >
+                            Save Gmail Draft
+                          </button>
+                        )}
+                        {action === 'whatsapp' && (
+                          <a
+                            href={`https://wa.me/${(jpResult.whatsapp_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(jpResult.whatsapp_msg || '')}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                          >
+                            Open WhatsApp ↗
+                          </a>
+                        )}
+                        {action === 'linkedin_dm' && jpResult.company && (
+                          <a
+                            href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`Talent Acquisition ${jpResult.company}`)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                          >
+                            Find Recruiter ↗
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-[11px] opacity-90">{info.desc}</div>
+                    {jpResult.auto_draft_status && (
+                      <div className="text-[11px] font-medium text-emerald-300">Auto-Draft: {jpResult.auto_draft_status}</div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {((jpResult.matched_keywords?.length ?? 0) > 0 || (jpResult.missing_keywords?.length ?? 0) > 0) && (
                 <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-2">
                   <div className="font-semibold text-slate-300">ATS Resume Gap Check</div>
@@ -165,72 +256,85 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
                 </div>
               )}
 
-              <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
-                <div className="flex items-center justify-between font-semibold text-indigo-300">
-                  <span>Direct Email</span>
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => copyText('Direct Email', `Subject: ${jpResult.direct_subject}\n\n${jpResult.direct_body}`)}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
-                    >
-                      Copy
-                    </button>
-                    <button
-                      onClick={() => createGmailDraft(jpResult.recruiter_email || '', jpResult.direct_subject || '', jpResult.direct_body || '')}
-                      className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white"
-                    >
-                      Save Gmail Draft
-                    </button>
-                    <a
-                      href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(jpResult.recruiter_email || '')}&su=${encodeURIComponent(jpResult.direct_subject || '')}&body=${encodeURIComponent(jpResult.direct_body || '')}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white"
-                    >
-                      Open Gmail ↗
-                    </a>
+              {(() => {
+                const emailCard = (
+                  <div key="email" className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                    <div className="flex items-center justify-between font-semibold text-indigo-300">
+                      <span>Direct Email</span>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => copyText('Direct Email', `Subject: ${jpResult.direct_subject}\n\n${jpResult.direct_body}`)}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                        >
+                          Copy
+                        </button>
+                        <button
+                          onClick={() => createGmailDraft(jpResult.recruiter_email || '', jpResult.direct_subject || '', jpResult.direct_body || '')}
+                          className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white"
+                        >
+                          Save Gmail Draft
+                        </button>
+                        <a
+                          href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(jpResult.recruiter_email || '')}&su=${encodeURIComponent(jpResult.direct_subject || '')}&body=${encodeURIComponent(jpResult.direct_body || '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white"
+                        >
+                          Open Gmail ↗
+                        </a>
+                      </div>
+                    </div>
+                    {draftMsg && <div className="text-[11px] text-emerald-400">{draftMsg}</div>}
+                    <div className="text-slate-300 font-medium">Subject: {jpResult.direct_subject}</div>
+                    <div className="text-slate-400 whitespace-pre-wrap">{jpResult.direct_body}</div>
                   </div>
-                </div>
-                {draftMsg && <div className="text-[11px] text-emerald-400">{draftMsg}</div>}
-                <div className="text-slate-300 font-medium">Subject: {jpResult.direct_subject}</div>
-                <div className="text-slate-400 whitespace-pre-wrap">{jpResult.direct_body}</div>
-              </div>
+                );
 
-              <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
-                <div className="flex items-center justify-between font-semibold text-sky-300">
-                  <span>LinkedIn DM</span>
-                  <button
-                    onClick={() => copyText('LinkedIn DM', jpResult.linkedin_dm || '')}
-                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
-                  >
-                    Copy
-                  </button>
-                </div>
-                <div className="text-slate-400 whitespace-pre-wrap">{jpResult.linkedin_dm}</div>
-              </div>
-
-              <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
-                <div className="flex items-center justify-between font-semibold text-emerald-300">
-                  <span>WhatsApp Pitch</span>
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => copyText('WhatsApp', jpResult.whatsapp_msg || '')}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
-                    >
-                      Copy
-                    </button>
-                    <a
-                      href={`https://wa.me/${(jpResult.whatsapp_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(jpResult.whatsapp_msg || '')}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white"
-                    >
-                      WhatsApp ↗
-                    </a>
+                const linkedinCard = (
+                  <div key="linkedin_dm" className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                    <div className="flex items-center justify-between font-semibold text-sky-300">
+                      <span>LinkedIn DM</span>
+                      <button
+                        onClick={() => copyText('LinkedIn DM', jpResult.linkedin_dm || '')}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                    <div className="text-slate-400 whitespace-pre-wrap">{jpResult.linkedin_dm}</div>
                   </div>
-                </div>
-                <div className="text-slate-400 whitespace-pre-wrap">{jpResult.whatsapp_msg}</div>
-              </div>
+                );
+
+                const whatsappCard = (
+                  <div key="whatsapp" className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
+                    <div className="flex items-center justify-between font-semibold text-emerald-300">
+                      <span>WhatsApp Pitch</span>
+                      <div className="flex gap-1.5">
+                        <button
+                          onClick={() => copyText('WhatsApp', jpResult.whatsapp_msg || '')}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+                        >
+                          Copy
+                        </button>
+                        <a
+                          href={`https://wa.me/${(jpResult.whatsapp_phone || '').replace(/\D/g, '')}?text=${encodeURIComponent(jpResult.whatsapp_msg || '')}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white"
+                        >
+                          WhatsApp ↗
+                        </a>
+                      </div>
+                    </div>
+                    <div className="text-slate-400 whitespace-pre-wrap">{jpResult.whatsapp_msg}</div>
+                  </div>
+                );
+
+                const action = jpResult.recommended_action || 'email';
+                if (action === 'whatsapp') return [whatsappCard, emailCard, linkedinCard];
+                if (action === 'linkedin_dm') return [linkedinCard, emailCard, whatsappCard];
+                return [emailCard, linkedinCard, whatsappCard];
+              })()}
 
               {jpResult.followup_body && (
                 <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">

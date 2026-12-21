@@ -40,6 +40,7 @@ export default function App() {
   const [tplCompany, setTplCompany] = useState('');
   const [tplRole, setTplRole] = useState('Frontend / React Developer');
   const [tplRecruiter, setTplRecruiter] = useState('');
+  const [autoDraft, setAutoDraft] = useState(false);
 
   const [jobAge, setJobAge] = useState(2);
   const [maxApply, setMaxApply] = useState(25);
@@ -175,7 +176,12 @@ export default function App() {
       const res = await fetch('/api/jobpitch/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jd_text: jdText, image_base64: jdImageB64, image_mime: jdImageMime }),
+        body: JSON.stringify({
+          jd_text: jdText,
+          image_base64: jdImageB64,
+          image_mime: jdImageMime,
+          auto_draft: autoDraft,
+        }),
       }).then((r) => r.json());
       if (!res.ok) setJpError(res.error || 'Analysis failed');
       else setJpResult(res.result);
@@ -293,6 +299,8 @@ export default function App() {
             jpResult={jpResult}
             setJpResult={setJpResult}
             draftMsg={draftMsg}
+            autoDraft={autoDraft}
+            setAutoDraft={setAutoDraft}
             tplCompany={tplCompany}
             setTplCompany={setTplCompany}
             tplRole={tplRole}
