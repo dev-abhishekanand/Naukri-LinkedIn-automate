@@ -160,5 +160,51 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         {status?.logs?.length ? status.logs.join('\n') : 'No activity yet.'}
       </pre>
     </div>
+
+    {status?.funnel_analytics && (
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold">Conversion Funnel & Portal ROI</h2>
+            <p className="text-[11px] text-slate-400">
+              End-to-end conversion from applications & outreach to replies, assessments, interviews, and offers.
+            </p>
+          </div>
+          <div className="text-xs text-slate-300">
+            Reply Rate: <strong className="text-sky-400">{status.funnel_analytics.reply_rate}%</strong> · Interview Rate:{' '}
+            <strong className="text-emerald-400">{status.funnel_analytics.interview_rate}%</strong>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+          {[
+            { label: 'Total Pipeline', val: status.funnel_analytics.total, cls: 'text-slate-100' },
+            { label: 'Replied+', val: status.funnel_analytics.replied, cls: 'text-sky-400' },
+            { label: 'Assessments+', val: status.funnel_analytics.assessments, cls: 'text-amber-400' },
+            { label: 'Interviewing+', val: status.funnel_analytics.interviews, cls: 'text-emerald-400' },
+            { label: 'Offers', val: status.funnel_analytics.offers, cls: 'text-teal-300' },
+          ].map((s) => (
+            <div key={s.label} className="bg-slate-950 border border-white/5 rounded-lg p-2.5">
+              <div className="text-[11px] text-slate-400">{s.label}</div>
+              <div className={`text-lg font-bold ${s.cls}`}>{s.val}</div>
+            </div>
+          ))}
+        </div>
+        {status.funnel_analytics.by_portal.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-xs">
+            {status.funnel_analytics.by_portal.map((row) => (
+              <div key={row.portal} className="bg-slate-950/70 border border-white/5 rounded-lg p-2.5 space-y-1">
+                <div className="font-semibold text-slate-200 flex justify-between">
+                  <span>{row.portal}</span>
+                  <span className="text-slate-400">{row.total}</span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  Reply: <span className="text-sky-300">{row.reply_rate}%</span> · Int: <span className="text-emerald-300">{row.interview_rate}%</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )}
   </>
 );

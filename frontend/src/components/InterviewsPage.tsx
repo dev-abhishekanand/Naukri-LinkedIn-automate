@@ -29,6 +29,8 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
   const [scanning, setScanning] = useState(false);
   const [scanMsg, setScanMsg] = useState('');
   const [addOpen, setAddOpen] = useState(false);
+  const [prepLoadingId, setPrepLoadingId] = useState('');
+  const [expandedPrepId, setExpandedPrepId] = useState('');
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
   const [form, setForm] = useState({
     category: 'interview' as InterviewItem['category'],
@@ -80,6 +82,21 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
       body: JSON.stringify({ id }),
     });
     onRefresh();
+  };
+
+  const buildPrepPack = async (it: InterviewItem) => {
+    setPrepLoadingId(it.id);
+    try {
+      await fetch('/api/interviews/prep', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: it.id, company: it.company, role: it.role, round: it.round }),
+      });
+      setExpandedPrepId(it.id);
+      onRefresh();
+    } finally {
+      setPrepLoadingId('');
+    }
   };
 
   const addManual = async (e: React.FormEvent) => {
@@ -302,9 +319,53 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
                     >
                       Reply / Prep in JobPitch AI
                     </button>
+                    <button
+                      disabled={prepLoadingId === it.id}
+                      onClick={() => (it.prep_pack && expandedPrepId !== it.id ? setExpandedPrepId(it.id) : buildPrepPack(it))}
+                      className="px-3 py-1 rounded-lg bg-purple-600/80 hover:bg-purple-600 text-white font-medium disabled:opacity-50"
+                    >
+                      {prepLoadingId === it.id ? 'Generating Prep...' : it.prep_pack ? (expandedPrepId === it.id ? 'Refresh Prep Pack' : 'View Prep Vault') : 'Build Prep Pack'}
+                    </button>
                   </div>
                   <div className="text-[11px] text-slate-500">{it.received_at || it.created_at}</div>
                 </div>
+
+                {expandedPrepId === it.id && it.prep_pack && (
+                  <div className="bg-slate-950 border border-purple-500/30 rounded-xl p-3 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-purple-300">Company Prep Vault — {it.company}</span>
+                      <div className="flex gap-2 text-[11px]">
+                        {it.prep_pack.research_links?.glassdoor && (
+                          <a href={it.prep_pack.research_links.glassdoor} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">Glassdoor ↗</a>
+                        )}
+                        {it.prep_pack.research_links?.ambitionbox && (
+                          <a href={it.prep_pack.research_links.ambitionbox} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline">AmbitionBox ↗</a>
+                        )}
+                        {it.prep_pack.research_links?.linkedin && (
+                          <a href={it.prep_pack.research_links.linkedin} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline">Team on LinkedIn ↗</a>
+                        )}
+                        <button onClick={() => setExpandedPrepId('')} className="text-slate-400 hover:text-white">Hide</button>
+                      </div>
+                    </div>
+                    {it.prep_pack.company_focus && <p className="text-slate-300">{it.prep_pack.company_focus}</p>}
+                    {(it.prep_pack.tech_questions?.length ?? 0) > 0 && (
+                      <div>
+                        <div className="font-medium text-slate-200 mb-1">Technical / System Design Questions</div>
+                        <ul className="list-disc pl-4 space-y-0.5 text-slate-400">
+                          {it.prep_pack.tech_questions?.map((q, idx) => <li key={idx}>{q}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                    {(it.prep_pack.questions_to_ask?.length ?? 0) > 0 && (
+                      <div>
+                        <div className="font-medium text-slate-200 mb-1">Smart Questions to Ask</div>
+                        <ul className="list-disc pl-4 space-y-0.5 text-slate-400">
+                          {it.prep_pack.questions_to_ask?.map((q, idx) => <li key={idx}>{q}</li>)}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex gap-2 pt-1">
                   <input

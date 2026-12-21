@@ -787,6 +787,136 @@ def build_unified_crm() -> list[dict]:
     return items
 
 
+def compute_funnel_analytics(crm_jobs: list[dict]) -> dict:
+    total = len(crm_jobs)
+    replied = sum(1 for j in crm_jobs if j.get("stage") in ("Replied", "Assessment", "Interviewing", "Offer"))
+    assessments = sum(1 for j in crm_jobs if j.get("stage") in ("Assessment", "Interviewing", "Offer"))
+    interviews = sum(1 for j in crm_jobs if j.get("stage") in ("Interviewing", "Offer"))
+    offers = sum(1 for j in crm_jobs if j.get("stage") == "Offer")
+    rejected = sum(1 for j in crm_jobs if j.get("stage") == "Rejected")
+
+    by_portal: dict[str, dict] = {}
+    for j in crm_jobs:
+        p = j.get("portal") or "Direct"
+        row = by_portal.setdefault(p, {"portal": p, "total": 0, "positive": 0, "interviews": 0})
+        row["total"] += 1
+        if j.get("stage") in ("Replied", "Assessment", "Interviewing", "Offer"):
+            row["positive"] += 1
+        if j.get("stage") in ("Interviewing", "Offer"):
+            row["interviews"] += 1
+
+    portal_rows = []
+    for row in by_portal.values():
+        t = row["total"] or 1
+        row["reply_rate"] = round((row["positive"] / t) * 100, 1)
+        row["interview_rate"] = round((row["interviews"] / t) * 100, 1)
+        portal_rows.append(row)
+    portal_rows.sort(key=lambda r: (r["reply_rate"], r["total"]), reverse=True)
+
+    return {
+        "total": total,
+        "replied": replied,
+        "assessments": assessments,
+        "interviews": interviews,
+        "offers": offers,
+        "rejected": rejected,
+        "reply_rate": round((replied / total) * 100, 1) if total else 0.0,
+        "interview_rate": round((interviews / total) * 100, 1) if total else 0.0,
+        "by_portal": portal_rows,
+    }
+
+
+def generate_company_prep(company: str, role: str = "", round_name: str = "") -> dict:
+    import urllib.request
+    from urllib.parse import quote_plus
+
+    prof = load_profile()
+    skills = ", ".join((prof.get("skills") or ["React.js", "Next.js", "TypeScript", "Node.js"])[:8])
+    comp = (company or "Target Company").strip()
+    rl = (role or "Frontend / React Engineer").strip()
+    rnd = (round_name or "Technical Interview").strip()
+
+    prompt = (
+        f"Create a concise interview preparation pack for a candidate ({skills}) interviewing at {comp} "
+        f"for {rl} ({rnd}). Return ONLY valid JSON with keys: "
+        "company_focus (2-sentence summary of likely engineering focus & interview style), "
+        "tech_questions (array of 5 realistic technical/system-design questions), "
+        "behavioral_questions (array of 3 STAR behavioral questions), "
+        "questions_to_ask (array of 3 smart questions to ask the interviewer)."
+    )
+
+    parsed = None
+    api_key = get_gemini_key()
+    if api_key and api_key.startswith("AIza"):
+        req_body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"response_mime_type": "application/json"},
+        }).encode("utf-8")
+        for model in ("gemini-2.0-flash", "gemini-flash-latest"):
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+                req = urllib.request.Request(url, data=req_body, headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    res_data = json.loads(resp.read().decode("utf-8"))
+                parsed = json.loads(res_data["candidates"][0]["content"]["parts"][0]["text"])
+                break
+            except Exception:
+                continue
+
+    if parsed is None:
+        groq_key = _get_env_or_profile("groq_api_key", "GROQ_API_KEY")
+        if groq_key:
+            try:
+                req_body = json.dumps({
+                    "model": "llama-3.3-70b-versatile",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.3,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    data=req_body,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {groq_key}", "User-Agent": "JobPitchAI/1.0"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                parsed = json.loads(data["choices"][0]["message"]["content"])
+            except Exception:
+                parsed = None
+
+    if not isinstance(parsed, dict):
+        parsed = {
+            "company_focus": f"{comp} typically evaluates production React/TypeScript fundamentals, UI performance optimization, and clean API integration for {rl}.",
+            "tech_questions": [
+                f"How would you architect a high-traffic {rl} dashboard at {comp} with minimal re-renders?",
+                "Explain React Fiber reconciliation, memoization trade-offs, and Core Web Vitals optimization.",
+                "Design an infinite-scroll + debounced search feed with optimistic updates and error recovery.",
+                "Compare Next.js SSR, SSG, ISR, and client-side data fetching for SEO vs interactivity.",
+                "How do you structure TypeScript generics and discriminated unions for complex API state?",
+            ],
+            "behavioral_questions": [
+                "Tell me about a production performance bottleneck you diagnosed and fixed end-to-end.",
+                "Describe a disagreement with a backend/design teammate and how you resolved it.",
+                "Tell me about a tight deadline where you had to balance code quality vs shipping speed.",
+            ],
+            "questions_to_ask": [
+                f"What are the biggest frontend or scalability challenges the {comp} team is tackling this quarter?",
+                "How does the team measure UI performance, testing coverage, and release quality?",
+                "What does success look like in the first 90 days for this role?",
+            ],
+        }
+
+    q_comp = quote_plus(comp)
+    parsed["research_links"] = {
+        "glassdoor": f"https://www.glassdoor.co.in/Search/results.htm?keyword={q_comp}",
+        "ambitionbox": f"https://www.ambitionbox.com/search?query={q_comp}",
+        "linkedin": f"https://www.linkedin.com/search/results/people/?keywords={quote_plus(comp + ' Frontend Engineer')}",
+    }
+    parsed["generated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+    return parsed
+
+
 def extract_resume_text() -> str:
     res_path, _ = get_active_resume_path()
     if not res_path.exists():
@@ -1112,6 +1242,7 @@ class Handler(BaseHTTPRequestHandler):
             crm_items = build_unified_crm()
             snapshot["crm_jobs"] = crm_items
             snapshot["crm_followup_due"] = sum(1 for c in crm_items if c.get("needs_followup"))
+            snapshot["funnel_analytics"] = compute_funnel_analytics(crm_items)
             snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
             snapshot["learned_answers"] = load_learned_answers()
             snapshot["scheduler"] = scheduler_state
@@ -1321,6 +1452,26 @@ class Handler(BaseHTTPRequestHandler):
             items = [it for it in load_json_list(INTERVIEWS_PATH) if it.get("id") != item_id]
             INTERVIEWS_PATH.write_text(json.dumps(items, indent=2), encoding="utf-8")
             self._send_json({"ok": True, "interviews": items})
+            return
+
+        if path == "/api/interviews/prep":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            item_id = payload.get("id", "")
+            pack = generate_company_prep(
+                payload.get("company", ""),
+                payload.get("role", ""),
+                payload.get("round", ""),
+            )
+            items = load_json_list(INTERVIEWS_PATH)
+            if item_id:
+                for it in items:
+                    if it.get("id") == item_id:
+                        it["prep_pack"] = pack
+                        break
+                INTERVIEWS_PATH.write_text(json.dumps(items, indent=2), encoding="utf-8")
+            self._send_json({"ok": True, "prep_pack": pack, "interviews": items})
             return
 
         if path == "/api/crm/update":

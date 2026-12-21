@@ -59,6 +59,7 @@ export interface StatusData {
   interview_scan_meta?: InterviewScanMeta;
   crm_jobs?: CrmJobItem[];
   crm_followup_due?: number;
+  funnel_analytics?: FunnelAnalytics;
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -116,6 +117,33 @@ export interface InterviewItem {
   source: 'gmail' | 'manual';
   received_at: string;
   created_at: string;
+  prep_pack?: {
+    company_focus?: string;
+    tech_questions?: string[];
+    behavioral_questions?: string[];
+    questions_to_ask?: string[];
+    research_links?: { glassdoor?: string; ambitionbox?: string; linkedin?: string };
+    generated_at?: string;
+  };
+}
+
+export interface FunnelAnalytics {
+  total: number;
+  replied: number;
+  assessments: number;
+  interviews: number;
+  offers: number;
+  rejected: number;
+  reply_rate: number;
+  interview_rate: number;
+  by_portal: Array<{
+    portal: string;
+    total: number;
+    positive: number;
+    interviews: number;
+    reply_rate: number;
+    interview_rate: number;
+  }>;
 }
 
 export interface InterviewScanMeta {
