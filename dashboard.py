@@ -1266,16 +1266,29 @@ h3{{font-size:1rem;margin:0 0 6px;color:#fff}} .sub{{color:#94a3b8;font-size:1re
 </div></body></html>"""
 
 
-def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram", client_handle: str = "", use_ai: bool = True) -> dict:
+def analyze_freelance_lead(
+    raw_text: str,
+    channel_name: str = "Manual / Telegram",
+    client_handle: str = "",
+    use_ai: bool = True,
+    extra_urls: list[str] | None = None,
+    post_url: str = "",
+) -> dict:
     import re
     import urllib.request
 
     pf = load_freelance_portfolio()
     handle_m = re.search(r"@[A-Za-z0-9_]{3,}", raw_text or "")
     email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", raw_text or "")
+    phone_m = re.search(r"(?:\+?91[\s-]?)?[6-9]\d{9}|\+\d{1,3}[\s-]?\d{7,12}", raw_text or "")
     url_m = re.search(r"https?://[^\s<>\"'\)\]]+", raw_text or "")
-    apply_url = url_m.group(0).rstrip(".,;:!?") if url_m else ""
-    found_handle = (client_handle or (handle_m.group(0) if handle_m else "") or (email_m.group(0) if email_m else "")).strip()
+    clean_extra = [u.rstrip(".,;:!?") for u in (extra_urls or []) if u and u.startswith("http")]
+    apply_url = (clean_extra[0] if clean_extra else "") or (url_m.group(0).rstrip(".,;:!?") if url_m else "")
+    contact_email = email_m.group(0) if email_m else ""
+    whatsapp_phone = re.sub(r"[^\d+]", "", phone_m.group(0)) if phone_m else ""
+    found_handle = (client_handle or (handle_m.group(0) if handle_m else "")).strip()
+    if found_handle and found_handle.lower() == channel_name.lower():
+        found_handle = ""
 
     low_all = (raw_text or "").lower()
     if any(k in low_all for k in ("freelance", "gig", "contract", "budget", "hourly", "project basis", "outsource")) or "freelance" in channel_name.lower() or "outsource" in channel_name.lower():
@@ -1358,9 +1371,12 @@ def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram
         "channel": channel_name,
         "opportunity_type": opp_type,
         "stage": "New Lead",
-        "client_name": parsed.get("client_name") or found_handle or "Client",
+        "client_name": parsed.get("client_name") or found_handle or contact_email or "Client",
         "contact_handle": parsed.get("contact_handle") or found_handle,
+        "contact_email": contact_email,
+        "whatsapp_phone": whatsapp_phone,
         "apply_url": apply_url,
+        "telegram_post_url": post_url,
         "project_title": parsed.get("project_title") or "Freelance Project",
         "tech_stack": parsed.get("tech_stack") or [],
         "budget_hint": parsed.get("budget_hint") or "Flexible",
@@ -1381,7 +1397,24 @@ def analyze_freelance_lead(raw_text: str, channel_name: str = "Manual / Telegram
     return lead
 
 
+def _extract_telegram_msg_links(msg) -> list[str]:
+    urls: list[str] = []
+    for ent in (getattr(msg, "entities", None) or []):
+        u = getattr(ent, "url", None)
+        if u and u.startswith("http"):
+            urls.append(u)
+    markup = getattr(msg, "reply_markup", None)
+    for row in (getattr(markup, "rows", None) or []):
+        for btn in (getattr(row, "buttons", None) or []):
+            u = getattr(btn, "url", None)
+            if u and u.startswith("http"):
+                urls.append(u)
+    return urls
+
+
 def scan_telegram_channels() -> dict:
+    import re
+
     api_id = _get_env_or_profile("tg_api_id", "TG_API_ID")
     api_hash = _get_env_or_profile("tg_api_hash", "TG_API_HASH")
     if not api_id or not api_hash:
@@ -1409,7 +1442,7 @@ def scan_telegram_channels() -> dict:
     asyncio.set_event_loop(asyncio.new_event_loop())
     existing = load_json_list(FREELANCE_LEADS_PATH)
     seen_sigs = {x.get("raw_text", "")[:120] for x in existing}
-    keywords = ("react", "next", "frontend", "front-end", "typescript", "javascript", "node", "web dev", "website", "landing page", "full stack", "fullstack", "ui")
+    kw_re = re.compile(r"\b(react(?:\.js|js)?|next(?:\.js|js)?|frontend|front-end|typescript|javascript|node(?:\.js|js)?|web\s*dev(?:eloper)?|full\s*stack|fullstack|mern|ui\s*(?:developer|engineer)|software\s*engineer|freelance)\b", re.I)
     added = 0
 
     cutoff_dt = datetime.now(timezone.utc) - timedelta(days=7)
@@ -1430,10 +1463,28 @@ def scan_telegram_channels() -> dict:
                     txt = (msg.message or "").strip()
                     if not txt or len(txt) < 30 or txt[:120] in seen_sigs:
                         continue
-                    if any(k in txt.lower() for k in keywords):
-                        seen_sigs.add(txt[:120])
-                        analyze_freelance_lead(txt, uname, use_ai=False)
-                        added += 1
+                    if not kw_re.search(txt):
+                        continue
+                    extra_urls = _extract_telegram_msg_links(msg)
+                    sender_handle = ""
+                    try:
+                        if msg.sender and getattr(msg.sender, "username", None):
+                            sender_handle = f"@{msg.sender.username}"
+                    except Exception:
+                        pass
+                    post_url = f"https://t.me/{uname.lstrip('@')}/{msg.id}" if uname.startswith("@") else ""
+                    # Require at least one actionable contact or apply link or post URL
+                    has_contact = bool(
+                        extra_urls
+                        or sender_handle
+                        or post_url
+                        or re.search(r"https?://|[\w.+-]+@[\w-]+\.[\w.-]+|@[A-Za-z0-9_]{3,}|\+?\d{10}", txt)
+                    )
+                    if not has_contact:
+                        continue
+                    seen_sigs.add(txt[:120])
+                    analyze_freelance_lead(txt, uname, client_handle=sender_handle, use_ai=False, extra_urls=extra_urls, post_url=post_url)
+                    added += 1
             except Exception:
                 continue
     finally:

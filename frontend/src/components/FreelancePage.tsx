@@ -398,10 +398,12 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                         )}
                         <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">{l.channel}</span>
                       </div>
-                      <div className="text-slate-400 mt-0.5">
-                        Client: <span className="text-slate-200">{l.client_name}</span>
-                        {l.contact_handle && <span> · {l.contact_handle}</span>}
-                        {l.budget_hint && <span> · Budget: {l.budget_hint}</span>}
+                      <div className="text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
+                        <span>Client: <span className="text-slate-200">{l.client_name}</span></span>
+                        {l.contact_handle && <span className="text-sky-300">{l.contact_handle}</span>}
+                        {l.contact_email && <span className="text-indigo-300">{l.contact_email}</span>}
+                        {l.whatsapp_phone && <span className="text-emerald-300">{l.whatsapp_phone}</span>}
+                        {l.budget_hint && <span>· Budget: {l.budget_hint}</span>}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -454,6 +456,31 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                     {l.apply_url && (
                       <a href={l.apply_url} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
                         Open Apply Link ↗
+                      </a>
+                    )}
+                    {l.contact_email && (
+                      <a
+                        href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(l.contact_email)}&su=${encodeURIComponent(l.email_subject || '')}&body=${encodeURIComponent(l.email_body || '')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
+                      >
+                        Email {l.contact_email} ↗
+                      </a>
+                    )}
+                    {l.whatsapp_phone && (
+                      <a
+                        href={`https://wa.me/${l.whatsapp_phone.replace(/\D/g, '')}?text=${encodeURIComponent(l.telegram_dm || '')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
+                      >
+                        WhatsApp ↗
+                      </a>
+                    )}
+                    {l.telegram_post_url && (
+                      <a href={l.telegram_post_url} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300">
+                        Telegram Post ↗
                       </a>
                     )}
                     <button

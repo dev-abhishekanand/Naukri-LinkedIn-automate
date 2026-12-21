@@ -141,7 +141,10 @@ export interface FreelanceLead {
   stage: string;
   client_name: string;
   contact_handle: string;
+  contact_email?: string;
+  whatsapp_phone?: string;
   apply_url?: string;
+  telegram_post_url?: string;
   project_title: string;
   tech_stack: string[];
   budget_hint: string;
