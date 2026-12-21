@@ -245,7 +245,7 @@ export default function App() {
         copyText={copyText}
       />
 
-      <main className="flex-1 min-w-0 p-6 max-w-6xl space-y-6">
+      <main className="flex-1 min-w-0 px-5 py-6 md:px-8 max-w-7xl mx-auto w-full space-y-6">
         {page === 'overview' && (
           <OverviewPage
             status={status}

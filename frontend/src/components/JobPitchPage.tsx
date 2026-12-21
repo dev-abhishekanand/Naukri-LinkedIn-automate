@@ -84,8 +84,8 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
     </div>
 
     {jpTab === 'analyzer' && (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-5 lg:sticky lg:top-6 bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-slate-200">Job Description / Screenshot</span>
             <label className="cursor-pointer px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10">
@@ -145,10 +145,10 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
           )}
         </div>
 
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+        <div className="lg:col-span-7 bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
           <div className="text-xs font-semibold text-slate-200">Generated Outreach Pitches</div>
           {jpResult ? (
-            <div className="space-y-3 text-xs max-h-[420px] overflow-y-auto pr-1">
+            <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-2 bg-slate-950 p-2.5 rounded-lg border border-white/5">
                 <div><span className="text-slate-400">Company:</span> {jpResult.company || '-'}</div>
                 <div><span className="text-slate-400">Role:</span> {jpResult.role || '-'}</div>

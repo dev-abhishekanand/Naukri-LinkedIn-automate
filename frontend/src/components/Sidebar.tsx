@@ -27,19 +27,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isRunning = status?.is_running ?? false;
 
   return (
-    <aside className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-slate-950 p-4 flex flex-col justify-between">
-      <div className="space-y-6">
+    <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-slate-950/95 p-4 flex flex-col justify-between md:sticky md:top-0 md:h-screen overflow-y-auto">
+      <div className="space-y-5">
         <div className="flex items-center gap-2.5 px-2">
-          <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-xs">
+          <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-xs shadow-sm shadow-indigo-500/30">
             JS
           </div>
           <div>
             <div className="font-semibold text-sm leading-tight">Job Command</div>
-            <div className="text-[11px] text-slate-400">India Auto-Apply</div>
+            <div className="text-[11px] text-slate-400">India Career OS</div>
           </div>
         </div>
 
-        <nav className="space-y-1 text-sm">
+        <nav className="space-y-1 text-xs">
+          <div className="px-3 pb-1 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+            Command
+          </div>
           <button
             onClick={() => setPage('overview')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
@@ -47,7 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <span>Overview</span>
-            <span className="text-xs opacity-80">{totalToday}/100</span>
+            <span className="text-[11px] opacity-85">{totalToday}/100</span>
           </button>
 
           <button
@@ -57,17 +60,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <span>Analyzer</span>
-            <span className="text-xs opacity-80">{status?.system_analyzer?.readiness_score ?? 0}%</span>
+            <span className="text-[11px] opacity-85">{status?.system_analyzer?.readiness_score ?? 0}%</span>
           </button>
 
+          <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
+            Track &amp; Prep
+          </div>
           <button
             onClick={() => setPage('interviews')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
               page === 'interviews' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
             }`}
           >
-            <span>Interviews</span>
-            <span className="text-xs opacity-80">
+            <span>Interviews &amp; Offers</span>
+            <span className="text-[11px] opacity-85">
               {(status?.interviews || []).filter((i) => i.status === 'Upcoming' || i.status === 'Pending').length}
             </span>
           </button>
@@ -79,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           >
             <span>Pipeline CRM</span>
-            <span className="text-xs opacity-80">
+            <span className="text-[11px] opacity-85">
               {status?.crm_followup_due ?? 0} due
             </span>
           </button>

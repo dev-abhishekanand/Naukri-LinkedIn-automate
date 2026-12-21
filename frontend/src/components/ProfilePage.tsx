@@ -110,12 +110,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   };
 
   return (
-  <div className="space-y-6 max-w-3xl">
+  <div className="space-y-6">
     <div>
-      <h1 className="text-xl font-semibold">Profile & Resume Settings</h1>
-      <p className="text-xs text-slate-400">Manage your base PDF resume and `profile.yaml` keywords.</p>
+      <h1 className="text-xl font-semibold tracking-tight">Profile &amp; Resume Settings</h1>
+      <p className="text-xs text-slate-400 mt-0.5">Manage your base PDF resume, role variants, and `profile.yaml` integrations.</p>
     </div>
 
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-5 space-y-5">
     <div className="bg-slate-900/70 border border-white/10 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
       <div>
         <div className="text-xs text-slate-400">Active Base Resume</div>
@@ -136,7 +138,51 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       </div>
     </div>
 
-    <form onSubmit={saveProfile} className="bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-4">
+    <div className="bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">Resume Variants Manager</h2>
+          <p className="text-xs text-slate-400">Keep role-specific PDFs and switch active resume in 1 click.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            value={variantTag}
+            onChange={(e) => setVariantTag(e.target.value)}
+            placeholder="Role tag"
+            className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs w-32"
+          />
+          <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">
+            + Upload
+            <input type="file" accept=".pdf" onChange={uploadVariant} className="hidden" />
+          </label>
+        </div>
+      </div>
+      {varMsg && <div className="text-xs text-emerald-400">{varMsg}</div>}
+      <div className="space-y-2 text-xs">
+        {(status?.resume_variants || []).map((v) => (
+          <div key={v.id} className="flex items-center justify-between gap-2 bg-slate-950 border border-white/10 rounded-lg px-3 py-2">
+            <div className="min-w-0 truncate">
+              <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] mr-2">{v.tag}</span>
+              <span className="font-medium text-slate-200">{v.filename}</span>
+            </div>
+            <div className="flex gap-1.5 shrink-0">
+              <button onClick={() => activateVariant(v.id)} className="px-2.5 py-1 rounded bg-emerald-600/80 hover:bg-emerald-600 text-white">
+                Set Active
+              </button>
+              <button onClick={() => deleteVariant(v.id)} className="px-2 py-1 rounded bg-slate-800 hover:bg-rose-600/30 text-slate-400">
+                ✕
+              </button>
+            </div>
+          </div>
+        ))}
+        {(status?.resume_variants || []).length === 0 && (
+          <div className="text-slate-500">No extra variants saved yet.</div>
+        )}
+      </div>
+    </div>
+      </div>
+
+    <form onSubmit={saveProfile} className="lg:col-span-7 bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">Keywords & Integrations (profile.yaml)</h2>
         {saveMsg && <span className="text-xs text-emerald-400">{saveMsg}</span>}
@@ -258,49 +304,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         Save Profile
       </button>
     </form>
-
-    <div className="bg-slate-900/70 border border-white/10 rounded-xl p-5 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold">Resume Variants Manager</h2>
-          <p className="text-xs text-slate-400">Keep role-specific PDFs (Frontend, Full-Stack, UI Perf) and switch active resume in 1 click.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <input
-            value={variantTag}
-            onChange={(e) => setVariantTag(e.target.value)}
-            placeholder="Role tag (e.g. Full-Stack)"
-            className="bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs w-40"
-          />
-          <label className="cursor-pointer px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-medium text-white">
-            + Upload Variant
-            <input type="file" accept=".pdf" onChange={uploadVariant} className="hidden" />
-          </label>
-        </div>
-      </div>
-      {varMsg && <div className="text-xs text-emerald-400">{varMsg}</div>}
-      <div className="space-y-2 text-xs">
-        {(status?.resume_variants || []).map((v) => (
-          <div key={v.id} className="flex items-center justify-between bg-slate-950 border border-white/10 rounded-lg px-3 py-2">
-            <div>
-              <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] mr-2">{v.tag}</span>
-              <span className="font-medium text-slate-200">{v.filename}</span>
-              <span className="text-slate-500 ml-2">{v.size_kb} KB</span>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => activateVariant(v.id)} className="px-2.5 py-1 rounded bg-emerald-600/80 hover:bg-emerald-600 text-white">
-                Set Active
-              </button>
-              <button onClick={() => deleteVariant(v.id)} className="px-2 py-1 rounded bg-slate-800 hover:bg-rose-600/30 text-slate-400">
-                ✕
-              </button>
-            </div>
-          </div>
-        ))}
-        {(status?.resume_variants || []).length === 0 && (
-          <div className="text-slate-500">No extra variants saved yet.</div>
-        )}
-      </div>
     </div>
   </div>
   );

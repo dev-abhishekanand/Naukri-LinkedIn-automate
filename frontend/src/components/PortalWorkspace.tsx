@@ -198,7 +198,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
 
       <div className="p-4">
         {wsTab === 'manual' && (
-          <div className="space-y-2 max-h-[420px] overflow-y-auto">
+          <div className="space-y-2.5">
             {d.manual.length ? (
               d.manual.map((job) => (
                 <div
@@ -274,7 +274,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
         )}
 
         {wsTab === 'applied' && (
-          <div className="space-y-2 max-h-[420px] overflow-y-auto">
+          <div className="space-y-2">
             {d.applied.length ? (
               d.applied.map((job, i) => (
                 <div key={i} className="p-3 rounded-lg bg-slate-950 border border-white/5">

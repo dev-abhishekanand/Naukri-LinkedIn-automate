@@ -338,16 +338,16 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
       )}
 
       {view === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
+        <div className="flex gap-3 overflow-x-auto pb-3">
           {STAGES.map((st) => {
             const col = filtered.filter((j) => j.stage === st);
             return (
-              <div key={st} className="bg-slate-900/60 border border-white/10 rounded-xl p-3 space-y-2.5 min-h-[220px]">
+              <div key={st} className="w-72 shrink-0 bg-slate-900/60 border border-white/10 rounded-xl p-3 space-y-2.5 flex flex-col">
                 <div className="flex items-center justify-between text-xs font-semibold">
                   <span className={`px-2 py-0.5 rounded border ${STAGE_STYLE[st]}`}>{st}</span>
                   <span className="text-slate-400">{col.length}</span>
                 </div>
-                <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
                   {col.slice(0, 40).map((j) => (
                     <div key={j.key} className="bg-slate-950 border border-white/10 rounded-lg p-2.5 text-xs space-y-1.5">
                       <div className="flex items-center justify-between gap-1">
