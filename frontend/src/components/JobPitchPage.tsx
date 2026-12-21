@@ -140,7 +140,23 @@ export const JobPitchPage: React.FC<JobPitchPageProps> = ({
                 <div><span className="text-slate-400">Role:</span> {jpResult.role || '-'}</div>
                 <div><span className="text-slate-400">Email:</span> {jpResult.recruiter_email || '-'}</div>
                 <div className="flex items-center justify-between">
-                  <span><span className="text-slate-400">ATS:</span> <strong className="text-emerald-400">{jpResult.ats_score ?? 0}%</strong></span>
+                  <span className="flex items-center gap-2">
+                    <span><span className="text-slate-400">ATS:</span> <strong className="text-emerald-400">{jpResult.ats_score ?? 0}%</strong></span>
+                    {jpResult.ghost_risk && (
+                      <span
+                        title={(jpResult.ghost_reasons || []).join('; ')}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                          jpResult.ghost_risk === 'High'
+                            ? 'bg-rose-500/20 text-rose-300'
+                            : jpResult.ghost_risk === 'Medium'
+                            ? 'bg-amber-500/20 text-amber-300'
+                            : 'bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        Ghost: {jpResult.ghost_risk}
+                      </span>
+                    )}
+                  </span>
                   {jpResult.company && (
                     <a
                       href={`https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(`Talent Acquisition ${jpResult.company}`)}`}

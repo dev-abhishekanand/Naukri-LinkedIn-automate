@@ -7,6 +7,9 @@ export interface JobItem {
   reason?: string;
   added_at?: string;
   applied_at?: string;
+  ghost_score?: number;
+  ghost_risk?: 'Low' | 'Medium' | 'High';
+  ghost_reasons?: string[];
 }
 
 export interface TrackerRow {

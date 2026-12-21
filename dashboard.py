@@ -993,6 +993,56 @@ def build_backup_zip_bytes() -> bytes:
     return buf.getvalue()
 
 
+def score_ghost_job(title: str, company: str, posted: str = "", jd_text: str = "", company_rejects: dict[str, int] | None = None) -> dict:
+    import re
+
+    score = 0
+    reasons: list[str] = []
+    p_low = (posted or "").lower()
+    t_low = (title or "").lower()
+    jd_low = (jd_text or "").lower()
+
+    if any(k in p_low for k in ("30+ day", "month ago", "months ago", "reposted")):
+        score += 40
+        reasons.append(f"Stale/reposted listing ({posted})")
+    elif re.search(r"\b(?:1[5-9]|2\d|3\d)\s*days?\s*ago\b", p_low):
+        score += 25
+        reasons.append(f"Older listing ({posted})")
+
+    spam_kw = ("urgent requirement", "walk-in", "walk in", "training + placement", "multiple openings", "immediate joiners only - bulk")
+    if any(k in jd_low or k in t_low for k in spam_kw):
+        score += 25
+        reasons.append("Bulk/agency-style phrasing")
+
+    if jd_text and len(jd_text.strip()) < 160:
+        score += 15
+        reasons.append("Very short/vague JD")
+    elif jd_text:
+        concrete_tech = ("react", "typescript", "javascript", "next.js", "node", "python", "java", "css", "html", "api", "git", "sql")
+        if not any(tk in jd_low for tk in concrete_tech):
+            score += 20
+            reasons.append("No concrete tech stack listed")
+
+    if company_rejects:
+        ck = _norm_company(company)
+        cnt = company_rejects.get(ck, 0)
+        if cnt >= 2:
+            score += 25
+            reasons.append(f"Repeated ghost/reject history ({cnt}x)")
+
+    score = min(100, score)
+    risk = "High" if score >= 50 else ("Medium" if score >= 25 else "Low")
+    return {"ghost_score": score, "ghost_risk": risk, "ghost_reasons": reasons}
+
+
+def annotate_manual_jobs(jobs: list[dict], company_rejects: dict[str, int] | None = None) -> list[dict]:
+    out = []
+    for j in jobs:
+        g = score_ghost_job(j.get("title", ""), j.get("company", ""), j.get("posted", ""), j.get("reason", ""), company_rejects)
+        out.append({**j, **g})
+    return out
+
+
 def extract_resume_text() -> str:
     res_path, _ = get_active_resume_path()
     if not res_path.exists():
@@ -1211,6 +1261,9 @@ def analyze_job_pitch(jd_text: str, image_b64: str = "", image_mime: str = "imag
         except Exception as exc:
             parsed["auto_draft_status"] = f"Auto-draft failed: {exc}"
 
+    ghost_info = score_ghost_job(parsed.get("role", ""), parsed.get("company", ""), "", jd_text)
+    parsed.update(ghost_info)
+
     history = load_json_list(JOBPITCH_HISTORY_PATH)
     history.insert(0, {
         "id": str(int(datetime.now().timestamp() * 1000)),
@@ -1290,7 +1343,13 @@ class Handler(BaseHTTPRequestHandler):
                 "hirist": (SESSIONS_DIR / "hirist").exists(),
             }
             snapshot["profile"] = load_profile()
-            snapshot["manual_jobs"] = load_manual_jobs()
+            reject_counts: dict[str, int] = {}
+            for iv in load_json_list(INTERVIEWS_PATH):
+                if iv.get("category") == "rejection":
+                    ck = _norm_company(iv.get("company", ""))
+                    if ck:
+                        reject_counts[ck] = reject_counts.get(ck, 0) + 1
+            snapshot["manual_jobs"] = annotate_manual_jobs(load_manual_jobs(), reject_counts)
             applied = load_json_list(APPLIED_JOBS_PATH)
             today_str = datetime.now().strftime("%Y-%m-%d")
             snapshot["applied_jobs"] = applied
@@ -1298,17 +1357,17 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["naukri_inbox"] = load_json_list(INBOX_PATH)
             snapshot["daily_tracker"] = load_daily_tracker(DAILY_TRACKER_PATH)
             li_applied = load_json_list(LI_APPLIED_PATH)
-            snapshot["linkedin_manual_jobs"] = load_json_list(LI_MANUAL_PATH)
+            snapshot["linkedin_manual_jobs"] = annotate_manual_jobs(load_json_list(LI_MANUAL_PATH), reject_counts)
             snapshot["linkedin_applied_jobs"] = li_applied
             snapshot["linkedin_applied_today"] = sum(1 for j in li_applied if j.get("date") == today_str)
             snapshot["linkedin_daily_tracker"] = load_daily_tracker(LI_TRACKER_PATH)
             ih_applied = load_json_list(INSTAHYRE_APPLIED_PATH)
-            snapshot["instahyre_manual_jobs"] = load_json_list(INSTAHYRE_MANUAL_PATH)
+            snapshot["instahyre_manual_jobs"] = annotate_manual_jobs(load_json_list(INSTAHYRE_MANUAL_PATH), reject_counts)
             snapshot["instahyre_applied_jobs"] = ih_applied
             snapshot["instahyre_applied_today"] = sum(1 for j in ih_applied if j.get("date") == today_str)
             snapshot["instahyre_daily_tracker"] = load_daily_tracker(INSTAHYRE_TRACKER_PATH)
             hi_applied = load_json_list(HIRIST_APPLIED_PATH)
-            snapshot["hirist_manual_jobs"] = load_json_list(HIRIST_MANUAL_PATH)
+            snapshot["hirist_manual_jobs"] = annotate_manual_jobs(load_json_list(HIRIST_MANUAL_PATH), reject_counts)
             snapshot["hirist_applied_jobs"] = hi_applied
             snapshot["hirist_applied_today"] = sum(1 for j in hi_applied if j.get("date") == today_str)
             snapshot["hirist_daily_tracker"] = load_daily_tracker(HIRIST_TRACKER_PATH)

@@ -214,8 +214,20 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                     >
                       {job.company} — {job.title} ↗
                     </a>
-                    <div className="text-[11px] text-slate-400">
-                      {job.score ? `${job.score}/5 ★ • ` : ''}{job.posted} • {job.reason}
+                    <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5">
+                      <span>{job.score ? `${job.score}/5 ★ • ` : ''}{job.posted} • {job.reason}</span>
+                      {job.ghost_risk && job.ghost_risk !== 'Low' && (
+                        <span
+                          title={(job.ghost_reasons || []).join('; ')}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                            job.ghost_risk === 'High'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          Ghost Risk: {job.ghost_risk}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
