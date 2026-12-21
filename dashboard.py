@@ -3002,6 +3002,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(res, 200 if res.get("ok") else 400)
             return
 
+        if path == "/api/freelance/telegram/reset":
+            sp = SESSIONS_DIR / "telegram.session"
+            if sp.exists():
+                sp.unlink()
+            tg_login_state["phone"] = ""
+            tg_login_state["phone_code_hash"] = ""
+            self._send_json({"ok": True, "message": "Telegram session reset. Wait 2 mins if rate-limited, then click Send OTP."})
+            return
+
         if path == "/api/freelance/remote/scan":
             res = scan_remote_freelance_boards()
             self._send_json(res)

@@ -36,6 +36,8 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
   const [tgCode, setTgCode] = useState('');
   const [tg2fa, setTg2fa] = useState('');
   const [tgAuthMsg, setTgAuthMsg] = useState('');
+  const [tgAuthErr, setTgAuthErr] = useState(false);
+  const [tgBusy, setTgBusy] = useState(false);
   const [dialogs, setDialogs] = useState<Array<{ title: string; username: string }>>([]);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskProject, setTaskProject] = useState('');
@@ -201,24 +203,45 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
   };
 
   const sendTgOtp = async () => {
+    setTgBusy(true);
     setTgAuthMsg('');
-    const res = await fetch('/api/freelance/telegram/send-code', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: tgPhone }),
-    }).then((r) => r.json());
-    setTgAuthMsg(res.message || res.error || '');
-    onRefresh();
+    setTgAuthErr(false);
+    try {
+      const res = await fetch('/api/freelance/telegram/send-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: tgPhone }),
+      }).then((r) => r.json());
+      setTgAuthErr(!res.ok);
+      setTgAuthMsg(res.message || res.error || '');
+      onRefresh();
+    } finally {
+      setTgBusy(false);
+    }
   };
 
   const verifyTgOtp = async () => {
+    setTgBusy(true);
     setTgAuthMsg('');
-    const res = await fetch('/api/freelance/telegram/verify-code', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: tgPhone, code: tgCode, password: tg2fa }),
-    }).then((r) => r.json());
-    setTgAuthMsg(res.message || res.error || '');
+    setTgAuthErr(false);
+    try {
+      const res = await fetch('/api/freelance/telegram/verify-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: tgPhone, code: tgCode, password: tg2fa }),
+      }).then((r) => r.json());
+      setTgAuthErr(!res.ok);
+      setTgAuthMsg(res.message || res.error || '');
+      onRefresh();
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const resetTgSession = async () => {
+    const res = await fetch('/api/freelance/telegram/reset', { method: 'POST' }).then((r) => r.json());
+    setTgAuthErr(false);
+    setTgAuthMsg(res.message || 'Session reset.');
     onRefresh();
   };
 
@@ -552,13 +575,14 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
               <div className="font-medium text-slate-200">One-Time Telegram Login (for Auto-Scanning)</div>
               <div className="flex flex-wrap gap-2">
                 <input value={tgPhone} onChange={(e) => setTgPhone(e.target.value)} placeholder="+91XXXXXXXXXX" className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 w-36" />
-                <button type="button" onClick={sendTgOtp} className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">Send OTP</button>
+                <button type="button" disabled={tgBusy} onClick={sendTgOtp} className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium disabled:opacity-50">{tgBusy ? 'Working...' : 'Send OTP'}</button>
                 <input value={tgCode} onChange={(e) => setTgCode(e.target.value)} placeholder="OTP Code" className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 w-24" />
                 <input type="password" value={tg2fa} onChange={(e) => setTg2fa(e.target.value)} placeholder="2FA (if any)" className="bg-slate-900 border border-white/10 rounded-lg px-2.5 py-1.5 w-24" />
-                <button type="button" onClick={verifyTgOtp} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">Verify</button>
+                <button type="button" disabled={tgBusy} onClick={verifyTgOtp} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium disabled:opacity-50">Verify</button>
                 <button type="button" onClick={loadJoinedChannels} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10">Load My Channels</button>
+                <button type="button" onClick={resetTgSession} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-600/30 text-slate-300 border border-white/10">Reset</button>
               </div>
-              {tgAuthMsg && <div className="text-emerald-400">{tgAuthMsg}</div>}
+              {tgAuthMsg && <div className={tgAuthErr ? 'text-rose-400' : 'text-emerald-400'}>{tgAuthMsg}</div>}
               {dialogs.length > 0 && (
                 <div className="max-h-36 overflow-y-auto space-y-1 pt-1">
                   {dialogs.map((d) => (
