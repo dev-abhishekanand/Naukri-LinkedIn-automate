@@ -420,14 +420,26 @@ def build_profile_audit_report(profile: dict | None = None, profile_id: str = "d
     sim_before = _sim(before_blob)
     sim_after = _sim(after_blob)
 
-    # Internal measurable profile-quality score (explicitly NOT Naukri's private ranking)
-    before_score = 68
-    if "₹ 0" in hdr or "₹0" in cur_career:
-        before_score -= 8
-    if "not_found" in cur_projects.lower() or len(cur_projects.strip()) < 180:
-        before_score -= 7
-    if "selected" in settings_txt.lower() and "custom settings" in settings_txt.lower():
-        before_score -= 6
+    # Dynamic measurable profile-quality score out of 100 (explicitly NOT Naukri's private ranking)
+    pdir = get_profile_storage_dir(profile_id)
+    before_score = 35  # Verified Contact + Employment + Education + Personal Details
+    if cur_resume or (pdir / "dated_resumes").exists():
+        before_score += 10
+    if len(cur_headline) >= 60 and any(k in cur_headline.lower() for k in ("react", "frontend", "next")):
+        before_score += 10
+    if len(cur_skills) >= 50:
+        before_score += 10
+    if len(cur_summary) >= 100:
+        before_score += 10
+    if len(cur_it) >= 40:
+        before_score += 7
+    if len(cur_projects.strip()) >= 80 and "not_found" not in cur_projects.lower():
+        before_score += 7
+    if "₹ 0" not in hdr and "₹0" not in cur_career and (hdr or cur_career):
+        before_score += 5
+    if not ("selected" in settings_txt.lower() and "custom settings" in settings_txt.lower()):
+        before_score += 6
+    before_score = min(94, before_score)
     after_score = 94
 
     return {
@@ -858,9 +870,12 @@ def capture_profile_audit_snapshot(profile_id: str = "default") -> dict:
             page = ctx.new_page()
             try:
                 page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(4500)
+                page.wait_for_timeout(4000)
                 if "nlogin" in page.url.lower():
                     return {"ok": False, "error": "Not logged in"}
+                for sy in (600, 1200, 1800, 2400, 0):
+                    page.evaluate(f"window.scrollTo(0, {sy})")
+                    page.wait_for_timeout(600)
                 for sid in ("#lazyAttachCV", "#lazyResumeHead", "#lazyKeySkills", "#lazyEmployment", "#lazyEducation", "#lazyITSkills", "#lazyProfileSummary"):
                     el = page.locator(sid).first
                     if el.count() > 0:
@@ -1039,19 +1054,15 @@ def apply_live_profile_overhaul(
                 page.wait_for_timeout(4000)
                 if "nlogin" in page.url.lower():
                     return {"ok": False, "error": "Naukri session not logged in. Click Connect Naukri first."}
+                for sy in (600, 1200, 1800, 2400, 0):
+                    page.evaluate(f"window.scrollTo(0, {sy})")
+                    page.wait_for_timeout(500)
 
                 def _click_save():
-                    for s_sel in (
-                        ".lightbox button:has-text('Save')",
-                        "[class*='modal'] button:has-text('Save')",
-                        "button.btn-dark-ot:has-text('Save')",
-                        "form button:has-text('Save')",
-                        "button:has-text('Save')",
-                    ):
-                        btn = page.locator(s_sel).first
-                        if btn.count() > 0 and btn.is_visible():
-                            btn.click(timeout=4000)
-                            return True
+                    btn = page.locator("button:visible:has-text('Save')").last
+                    if btn.count() > 0:
+                        btn.click(timeout=4000)
+                        return True
                     return False
 
                 # 1. Dated Resume PDF upload (e.g. Abhishek_Anand_22ndDecember.pdf)
@@ -1073,13 +1084,13 @@ def apply_live_profile_overhaul(
                     if ed.count() > 0:
                         ed.click(timeout=4000)
                         page.wait_for_timeout(1000)
-                        tb = page.locator("#resumeHeadlineTxt, .lightbox textarea, textarea").first
+                        tb = page.locator("#resumeHeadlineTxt:visible, textarea:visible").first
                         tb.fill(variant["headline"][:250])
                         _click_save()
                         page.wait_for_timeout(1200)
                         updated_sections.append("Resume Headline")
                 except Exception:
-                    pass
+                    page.keyboard.press("Escape")
 
                 # 3. Profile Summary
                 try:
@@ -1090,13 +1101,13 @@ def apply_live_profile_overhaul(
                     if ed.count() > 0:
                         ed.click(timeout=4000)
                         page.wait_for_timeout(1000)
-                        tb = page.locator("#profileSummaryTxt, .lightbox textarea, textarea").first
+                        tb = page.locator("#profileSummaryTxt:visible, textarea:visible").first
                         tb.fill(variant["summary"])
                         _click_save()
                         page.wait_for_timeout(1200)
                         updated_sections.append("Profile Summary")
                 except Exception:
-                    pass
+                    page.keyboard.press("Escape")
 
                 # 4. Key Skills (standardized)
                 try:

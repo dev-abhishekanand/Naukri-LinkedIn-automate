@@ -256,9 +256,12 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
           </div>
         </div>
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Today Applied / Active Profiles</div>
+          <div className="text-slate-400">Today Applied ({selectedPid})</div>
           <div className="text-xl font-bold text-emerald-300 mt-0.5">
-            {telemetry?.today_applied ?? 0} · {profiles.filter((p) => p.active).length}/{profiles.length}
+            {telemetry?.today_applied ?? 0} / {profiles.find((p) => p.id === selectedPid)?.daily_target ?? 30}
+            <span className="text-[11px] text-slate-400 font-normal ml-2">
+              ({profiles.filter((p) => p.active).length}/{profiles.length} active profiles)
+            </span>
           </div>
         </div>
       </div>
