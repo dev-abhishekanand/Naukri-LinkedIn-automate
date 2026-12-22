@@ -64,6 +64,11 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
         : `Telemetry failed: ${r.error || 'Unknown error'}`
     );
 
+  const runRefreshResume = () =>
+    callJson('/api/naukri360/refresh-resume', { profile_id: selectedPid }, 'refresh_resume', (r) =>
+      r.ok ? `Resume timestamp refreshed on Naukri (${r.resume}).` : `Resume refresh failed: ${r.error || 'Unknown'}`
+    );
+
   const runLiveOverhaul = () =>
     callJson(
       '/api/naukri360/overhaul',
@@ -246,7 +251,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
             <div>
               <div className="font-semibold text-indigo-200">Automated Live Overhaul &amp; 3-Day Momentum Loop</div>
               <div className="text-slate-400">
-                Updates Resume PDF, Headline, Summary, Standardized Key Skills, 3.8y Experience &amp; Visibility (CTC untouched). Auto-checks every 3 days.
+                Updates Resume PDF, Headline, Summary, Standardized Key Skills, IT Skills (2026), Standalone Projects (CarePulse, Omniful, CoolAnt), 3.8y Exp &amp; Visibility (CTC untouched). Daily resume refresh at 08:45 AM; momentum check every 3 days.
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -256,6 +261,13 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
                 className="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-white font-medium disabled:opacity-50"
               >
                 {busyAction === 'telemetry' ? 'Fetching Telemetry...' : 'Refresh Naukri Metrics'}
+              </button>
+              <button
+                disabled={!!busyAction}
+                onClick={runRefreshResume}
+                className="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-white font-medium disabled:opacity-50"
+              >
+                {busyAction === 'refresh_resume' ? 'Refreshing PDF...' : 'Refresh Resume Timestamp'}
               </button>
               <button
                 disabled={!!busyAction}

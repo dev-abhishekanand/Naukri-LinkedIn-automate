@@ -21,6 +21,7 @@ from optimizer.naukri360 import (
     get_profile_storage_dir,
     get_profile_telemetry_summary,
     load_naukri_profiles,
+    refresh_profile_resume_only,
     run_3day_overhaul_check,
     run_naukri360_auto_apply,
     save_naukri_profiles,
@@ -236,8 +237,17 @@ def scheduler_loop():
                             run_subprocess(cmd, label)
                         break
 
-                # Periodic 3-day Naukri 360 overhaul & performance momentum check
+                # Daily 08:45 AM resume freshness refresh + Periodic 3-day Naukri 360 overhaul check
                 if hhmm >= "08:45":
+                    fresh_key = f"{today_str} daily_resume_refresh"
+                    if fresh_key not in completed:
+                        _mark_slot_completed(fresh_key)
+                        def _refresh_all_resumes():
+                            for np_item in load_naukri_profiles():
+                                if np_item.get("active") and np_item.get("connected"):
+                                    refresh_profile_resume_only(np_item["id"])
+                        threading.Thread(target=_refresh_all_resumes, daemon=True).start()
+
                     three_day_key = f"{today_str} 3day_overhaul"
                     if three_day_key not in completed:
                         _mark_slot_completed(three_day_key)
@@ -2894,6 +2904,14 @@ class Handler(BaseHTTPRequestHandler):
                 payload.get("profile_id", "default"),
                 max_apply=payload.get("max_apply"),
             )
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/refresh-resume":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = refresh_profile_resume_only(payload.get("profile_id", "default"))
             self._send_json(res)
             return
 

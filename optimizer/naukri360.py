@@ -624,6 +624,39 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
     return {"ok": True, **payload}
 
 
+PORTFOLIO_PROJECTS = [
+    {
+        "title": "CarePulse — Clinic & Health Operations Portal",
+        "client": "Personal / Portfolio (Live)",
+        "url": "https://dev-abhishekanand.github.io/carepulse/",
+        "details": "End-to-end clinic operations SaaS built with React 19, TypeScript, Tailwind CSS v4, and Context API featuring patient registration, conflict-checked appointment scheduling, clinical consultation notes, and auto-invoice generation.",
+    },
+    {
+        "title": "Omniful SKU & Order Fulfillment System",
+        "client": "Personal / Portfolio (Live)",
+        "url": "https://omniful-sku-order-management.netlify.app/",
+        "details": "High-performance React & TypeScript SKU/order fulfillment workflow using custom useOrderForm hook, React.memo/useCallback optimization, and deterministic client state.",
+    },
+    {
+        "title": "CoolAnt — Multi-Tenant RBAC SaaS Platform",
+        "client": "Samin TekMindz",
+        "url": "https://dev-abhishekanand.github.io/#about",
+        "details": "Next.js (SSR/SSG) & React multi-tenant RBAC platform with dynamic routing across 1,000+ concurrent live projects, TanStack Query caching (-60% API redundancy), and a 35+ component Storybook library.",
+    },
+    {
+        "title": "Sparke — EV Charging Telemetry Platform",
+        "client": "Samin TekMindz",
+        "url": "https://dev-abhishekanand.github.io/#about",
+        "details": "Real-time EV charging telemetry dashboard monitoring 500+ live IoT units via WebSockets and Google Maps API; reduced load time by 32% (3.5s -> 2.4s) using memoization and list windowing.",
+    },
+    {
+        "title": "Naukri-LinkedIn-Automate — AI Job Acquisition Platform",
+        "client": "Open Source (GitHub)",
+        "url": "https://github.com/dev-abhishekanand/Naukri-LinkedIn-automate",
+        "details": "Full-stack Python, Playwright, React, and TypeScript job acquisition system with multi-profile Naukri optimization, JD scoring, PDF resume tailoring, and telemetry tracking.",
+    },
+]
+
 HEADLINE_VARIANTS = [
     {
         "name": "Core React + Next.js + TS",
@@ -898,7 +931,51 @@ def apply_live_profile_overhaul(
                 except Exception:
                     pass
 
-            # 6. Communication & Privacy -> Immediately looking for a job
+            # 6. Standalone Projects (from verified dev-abhishekanand.github.io portfolio)
+            try:
+                proj_sec = page.locator("#lazyProject")
+                if proj_sec.count() > 0:
+                    existing_proj_txt = proj_sec.inner_text().lower()
+                    for proj in PORTFOLIO_PROJECTS[:3]:
+                        short_key = proj["title"].split("—")[0].strip().lower()
+                        if short_key in existing_proj_txt:
+                            continue
+                        add_btn = proj_sec.locator("span.add, a:has-text('Add project'), button:has-text('Add project')").first
+                        if add_btn.count() == 0:
+                            break
+                        add_btn.click()
+                        page.wait_for_timeout(1200)
+                        t_inp = page.locator("#projectTitle, input[placeholder*='Project title' i]").first
+                        if t_inp.count() > 0:
+                            t_inp.fill(proj["title"][:100])
+                        d_inp = page.locator("#projectDetails, textarea[placeholder*='Details of project' i], textarea").first
+                        if d_inp.count() > 0:
+                            d_inp.fill(f"{proj['details']} Live: {proj['url']}"[:1000])
+                        save_p = page.locator("#submitProject, button:has-text('Save')").first
+                        if save_p.count() > 0:
+                            save_p.click()
+                            page.wait_for_timeout(1500)
+                            updated_sections.append(f"Project ({proj['title'].split('—')[0].strip()})")
+            except Exception:
+                pass
+
+            # 7. IT Skills (standardize Last Used 2026 if editable)
+            try:
+                it_sec = page.locator("#lazyITSkills")
+                if it_sec.count() > 0 and "2026" not in it_sec.inner_text():
+                    ed_it = it_sec.locator(".edit").first
+                    if ed_it.count() > 0:
+                        ed_it.click()
+                        page.wait_for_timeout(1000)
+                        save_it = page.locator("#saveITSkills, button:has-text('Save')").first
+                        if save_it.count() > 0:
+                            save_it.click()
+                            page.wait_for_timeout(1200)
+                            updated_sections.append("IT Skills (2026 refresh)")
+            except Exception:
+                pass
+
+            # 8. Communication & Privacy -> Immediately looking for a job
             if update_visibility:
                 try:
                     page.goto("https://www.naukri.com/mnjuser/settings/communication", wait_until="domcontentloaded", timeout=25000)
@@ -976,6 +1053,102 @@ def run_3day_overhaul_check(profile_id: str = "default", force: bool = False) ->
     return {"ok": True, "action": action, "telemetry": telem, "overhaul": overhaul_res}
 
 
+def refresh_profile_resume_only(profile_id: str = "default") -> dict:
+    """Daily 08:45 AM resume PDF re-upload to keep Naukri 'Last Updated: Today' active."""
+    from playwright.sync_api import sync_playwright
+    from .browser import launch_context
+
+    items = load_naukri_profiles()
+    prof = next((p for p in items if p["id"] == profile_id), None)
+    if not prof:
+        return {"ok": False, "error": "Profile not found"}
+    pdir = get_profile_storage_dir(profile_id)
+    iso_resume = pdir / "resume.pdf"
+    resume_file = iso_resume if iso_resume.exists() else RESUME_SRC
+    if not resume_file.exists():
+        return {"ok": False, "error": "Resume file missing"}
+
+    refreshed = False
+    with sync_playwright() as p:
+        ctx = launch_context(p, prof.get("session_name") or "naukri", headless=False)
+        page = ctx.new_page()
+        try:
+            page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(4000)
+            up = page.locator("#attachCV, input[type='file']").first
+            if up.count() > 0 and "nlogin" not in page.url.lower():
+                up.set_input_files(str(resume_file))
+                page.wait_for_timeout(3000)
+                refreshed = True
+        finally:
+            ctx.close()
+    return {"ok": refreshed, "profile_id": profile_id, "resume": resume_file.name}
+
+
+def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
+    """Answer known screening questions from profile/qa_bank; log unknown questions without guessing."""
+    qa_cfg = load_profile()
+    qa_bank = qa_cfg.get("qa_bank") or {}
+    exp_str = str(prof.get("experience_years") or qa_cfg.get("experience_years") or 3.8)
+    notice_str = str(prof.get("notice_period") or qa_cfg.get("notice_period") or "15 days")
+
+    for _ in range(8):
+        drawer = page.locator(".chatbot_Drawer, .drawer-wrapper, [class*='chatbot']").first
+        if drawer.count() == 0:
+            break
+        q_txt = (drawer.inner_text() or "").strip()
+        q_low = q_txt.lower()
+        if "successfully" in q_low or "applied" in q_low:
+            return True
+
+        answered = False
+        # Check qa_bank substring match first
+        ans = None
+        for k, v in qa_bank.items():
+            if k.lower() in q_low and str(v).strip():
+                ans = str(v).strip()
+                break
+        if ans is None:
+            if any(w in q_low for w in ("total experience", "years of experience", "react", "frontend", "next.js", "typescript", "javascript")):
+                ans = exp_str
+            elif "notice period" in q_low or "how soon" in q_low:
+                ans = notice_str
+            elif "relocate" in q_low or "comfortable working" in q_low or "work from office" in q_low:
+                ans = "Yes"
+            elif "current ctc" in q_low and str(prof.get("current_ctc") or "").strip():
+                ans = str(prof["current_ctc"]).strip()
+            elif "expected ctc" in q_low and str(prof.get("expected_ctc") or "").strip():
+                ans = str(prof["expected_ctc"]).strip()
+
+        if ans is not None:
+            txt_inp = drawer.locator("input[type='text'], input[type='number'], textarea, [contenteditable='true']").last
+            if txt_inp.count() > 0:
+                txt_inp.fill(ans)
+                answered = True
+            else:
+                opt = drawer.locator(f"label:has-text('{ans}'), button:has-text('{ans}')").first
+                if opt.count() > 0:
+                    opt.click()
+                    answered = True
+
+        if not answered:
+            uq_path = pdir / "unanswered_questions.json"
+            uqs = json.loads(uq_path.read_text(encoding="utf-8")) if uq_path.exists() else []
+            if q_txt and q_txt[:200] not in uqs:
+                uqs.append(q_txt[:200])
+                uq_path.write_text(json.dumps(uqs[-50:], indent=2), encoding="utf-8")
+            return False
+
+        save_btn = drawer.locator("button:has-text('Save'), button:has-text('Submit'), .sendMsg").last
+        if save_btn.count() > 0:
+            save_btn.click()
+            page.wait_for_timeout(1500)
+        else:
+            break
+
+    return "applied" in (page.inner_text("body") or "").lower()
+
+
 def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None) -> dict:
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
@@ -1040,6 +1213,9 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                         page.wait_for_timeout(2200)
                         body_low = page.inner_text("body").lower()
                         if "applied" in body_low or "successfully" in body_low:
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
+                            results["applied"] += 1
+                        elif _answer_naukri_chatbot(page, prof, pdir):
                             apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
                             results["applied"] += 1
                         else:
