@@ -1409,7 +1409,7 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
 def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None) -> dict:
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
-    from .storage import job_key, norm_url
+    from .storage import add_applied_job, add_naukri_external_job, job_key, log_portal_line, norm_url
 
     items = load_naukri_profiles()
     prof = next((p for p in items if p["id"] == profile_id), _default_profile_record())
@@ -1473,6 +1473,15 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                         if ext_btn.count() > 0:
                             apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "external_apply"})
                             results["external"] += 1
+                            add_naukri_external_job(
+                                job["title"],
+                                job["company"],
+                                url,
+                                posted="<=3d",
+                                reason=f"External apply [{profile_id}] ({scored['score']}/100)",
+                                score=4 if scored["score"] >= 80 else 3,
+                            )
+                            log_portal_line("naukri", f"[naukri360:{profile_id}] External apply queued: {job['title']} @ {job['company']}")
                             continue
 
                         app_btn = page.locator("#apply-button, button.apply-button, button:has-text('Apply')").first
@@ -1483,6 +1492,15 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                             if "applied" in body_low or "successfully" in body_low or _answer_naukri_chatbot(page, prof, pdir):
                                 apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
                                 results["applied"] += 1
+                                comp_label = job["company"] if profile_id == "default" else f"{job['company']} [{profile_id}]"
+                                add_applied_job(
+                                    job["title"],
+                                    comp_label,
+                                    url,
+                                    posted="<=3d",
+                                    score=5 if scored["score"] >= 85 else 4,
+                                )
+                                log_portal_line("naukri", f"[naukri360:{profile_id}] Applied ({scored['score']}/100): {job['title']} @ {job['company']}")
                                 if ck:
                                     global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
                                     _record_global_company(job["company"], profile_id, job["title"], url)

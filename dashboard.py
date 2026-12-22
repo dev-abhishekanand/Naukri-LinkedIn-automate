@@ -2495,17 +2495,29 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             payload = json.loads(raw)
-            cmd = [
-                sys.executable, "-u", "morning_optimizer.py", "--apply-naukri",
-                "--max-apply", str(payload.get("max_apply", 25)),
-                "--job-age", str(payload.get("job_age", 2)),
-            ]
-            if payload.get("locations"):
-                cmd.extend(["--locations", str(payload["locations"])])
-            if payload.get("work_mode"):
-                cmd.extend(["--work-mode", str(payload["work_mode"])])
-            started = run_subprocess(cmd, "Naukri Auto-Apply")
-            self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            if run_state["is_running"]:
+                self._send_json({"ok": False, "message": "Already running"}, 409)
+                return
+            max_a = int(payload.get("max_apply", 30))
+
+            def _run_naukri_both():
+                from optimizer.storage import log_portal_line
+                run_state["is_running"] = True
+                run_state["last_run"] = "Naukri 360 Auto-Apply (Primary + Secondary)"
+                run_state["last_status"] = "running"
+                log_portal_line("naukri", "Started Naukri 360 Auto-Apply across Primary & Secondary profiles...")
+                try:
+                    res = run_all_profiles_auto_apply(per_profile_target=max_a)
+                    run_state["last_status"] = f"success (applied={res.get('total_applied', 0)})"
+                    log_portal_line("naukri", f"Completed Naukri 360 Auto-Apply: total_applied={res.get('total_applied', 0)}")
+                except Exception as exc:
+                    run_state["last_status"] = f"error: {exc}"
+                    log_portal_line("naukri", f"Naukri 360 Auto-Apply error: {exc}")
+                finally:
+                    run_state["is_running"] = False
+
+            threading.Thread(target=_run_naukri_both, daemon=True).start()
+            self._send_json({"ok": True, "message": "Started Naukri 360 Auto-Apply (Both Profiles)"})
             return
 
         if path in ("/api/apply/instahyre", "/api/apply/hirist"):
