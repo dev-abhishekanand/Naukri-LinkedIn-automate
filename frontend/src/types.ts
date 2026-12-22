@@ -118,9 +118,20 @@ export interface StatusData {
     name: string;
     active: boolean;
     session_name: string;
+    resume_path?: string;
+    resume_filename?: string;
+    target_roles?: string[];
+    skills?: string[];
+    preferred_locations?: string[];
+    experience_years?: number;
+    notice_period?: string;
     daily_target: number;
     match_threshold: number;
     apply_mode: string;
+    headline_variant?: number;
+    last_optimized_at?: string | null;
+    last_overhaul_check_at?: string | null;
+    connected?: boolean;
   }>;
   naukri360_report?: {
     score_before: number;
@@ -132,6 +143,16 @@ export interface StatusData {
     recruiter_simulation: { disclaimer: string; avg_before_pct: number; avg_after_pct: number; before: Array<{ query: string; coverage_pct: number }>; after: Array<{ query: string; coverage_pct: number }> };
   };
   naukri360_discovery?: { funnel: any; jobs: any[] };
+  naukri360_discovery_by_profile?: Record<string, { funnel: any; jobs: any[] }>;
+  naukri360_telemetry?: Record<string, {
+    latest: any;
+    previous: any;
+    history: any[];
+    overhauls: any[];
+    today_applied: number;
+    total_logged: number;
+    recent_apps: any[];
+  }>;
   profile: {
     headline?: string;
     target_roles?: string[];

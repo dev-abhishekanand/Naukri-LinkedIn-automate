@@ -13,13 +13,20 @@ import yaml
 
 from optimizer.naukri360 import (
     add_naukri_profile,
+    apply_live_profile_overhaul,
     build_profile_audit_report,
+    connect_profile_naukri_session,
     discover_naukri_jobs_for_profile,
+    fetch_naukri_performance_telemetry,
     get_profile_storage_dir,
+    get_profile_telemetry_summary,
     load_naukri_profiles,
+    run_3day_overhaul_check,
+    run_naukri360_auto_apply,
     save_naukri_profiles,
     score_job_0_100,
     tailor_resume_for_job,
+    upload_profile_resume,
 )
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -228,6 +235,17 @@ def scheduler_loop():
                         else:
                             run_subprocess(cmd, label)
                         break
+
+                # Periodic 3-day Naukri 360 overhaul & performance momentum check
+                if hhmm >= "08:45":
+                    three_day_key = f"{today_str} 3day_overhaul"
+                    if three_day_key not in completed:
+                        _mark_slot_completed(three_day_key)
+                        def _check_all_3day():
+                            for np_item in load_naukri_profiles():
+                                if np_item.get("active") and np_item.get("connected"):
+                                    run_3day_overhaul_check(np_item["id"], force=False)
+                        threading.Thread(target=_check_all_3day, daemon=True).start()
         except Exception:
             pass
         time.sleep(20)
@@ -2356,6 +2374,18 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"])
             disc_file = get_profile_storage_dir("default") / "discovered_jobs.json"
             snapshot["naukri360_discovery"] = json.loads(disc_file.read_text(encoding="utf-8")) if disc_file.exists() else {"funnel": {}, "jobs": []}
+            snapshot["naukri360_discovery_by_profile"] = {
+                p["id"]: (
+                    json.loads((get_profile_storage_dir(p["id"]) / "discovered_jobs.json").read_text(encoding="utf-8"))
+                    if (get_profile_storage_dir(p["id"]) / "discovered_jobs.json").exists()
+                    else {"funnel": {}, "jobs": []}
+                )
+                for p in snapshot["naukri360_profiles"]
+            }
+            snapshot["naukri360_telemetry"] = {
+                p["id"]: get_profile_telemetry_summary(p["id"])
+                for p in snapshot["naukri360_profiles"]
+            }
             self._send_json(snapshot)
             return
 
@@ -2792,12 +2822,79 @@ class Handler(BaseHTTPRequestHandler):
             items = load_naukri_profiles()
             for p in items:
                 if p.get("id") == pid:
-                    for k in ("active", "daily_target", "match_threshold", "apply_mode", "name"):
+                    for k in (
+                        "active", "daily_target", "match_threshold", "apply_mode", "name",
+                        "target_roles", "skills", "preferred_locations", "experience_years",
+                        "notice_period", "current_ctc", "expected_ctc",
+                    ):
                         if k in payload:
                             p[k] = payload[k]
                     break
             save_naukri_profiles(items)
             self._send_json({"ok": True, "naukri360_profiles": items})
+            return
+
+        if path == "/api/naukri360/profiles/upload-resume":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = upload_profile_resume(
+                payload.get("profile_id", "default"),
+                payload.get("filename", "resume.pdf"),
+                payload.get("content_base64", ""),
+            )
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/profiles/connect":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = connect_profile_naukri_session(payload.get("profile_id", "default"))
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/telemetry":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = fetch_naukri_performance_telemetry(payload.get("profile_id", "default"))
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/overhaul":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = apply_live_profile_overhaul(
+                payload.get("profile_id", "default"),
+                variant_idx=payload.get("variant_idx"),
+                update_experience=bool(payload.get("update_experience", True)),
+                update_visibility=bool(payload.get("update_visibility", True)),
+            )
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/overhaul-3day":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = run_3day_overhaul_check(
+                payload.get("profile_id", "default"),
+                force=bool(payload.get("force", True)),
+            )
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/auto-apply":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = run_naukri360_auto_apply(
+                payload.get("profile_id", "default"),
+                max_apply=payload.get("max_apply"),
+            )
+            self._send_json(res)
             return
 
         if path == "/api/naukri360/profiles/delete":

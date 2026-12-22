@@ -7,92 +7,157 @@ interface Naukri360PageProps {
   post: (url: string, body?: any) => void;
 }
 
-export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh, post }) => {
+export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh }) => {
   const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles'>('audit');
   const [selectedPid, setSelectedPid] = useState('default');
-  const [discovering, setDiscovering] = useState(false);
-  const [tailorMsg, setTailorMsg] = useState('');
+  const [busyAction, setBusyAction] = useState<string>('');
+  const [actionMsg, setActionMsg] = useState('');
+
+  // Full multi-profile onboarding form state
   const [newName, setNewName] = useState('');
-  const [newRoles, setNewRoles] = useState('React Developer, Frontend Engineer');
+  const [newRoles, setNewRoles] = useState('React Developer, Frontend Engineer, Next.js Developer');
+  const [newSkills, setNewSkills] = useState('React.js, Next.js, TypeScript, JavaScript, Redux, Tailwind CSS');
+  const [newLocations, setNewLocations] = useState('Bengaluru, Delhi NCR, Pune, Hyderabad, Remote');
+  const [newExp, setNewExp] = useState(3.8);
+  const [newNotice, setNewNotice] = useState('15 days');
   const [newTarget, setNewTarget] = useState(30);
+  const [newThreshold, setNewThreshold] = useState(70);
+  const [newMode, setNewMode] = useState('authorized_auto');
 
   const report = status?.naukri360_report;
   const profiles = status?.naukri360_profiles || [];
-  const discovery = status?.naukri360_discovery || { funnel: {}, jobs: [] };
+  const discovery = status?.naukri360_discovery_by_profile?.[selectedPid] || status?.naukri360_discovery || { funnel: {}, jobs: [] };
+  const telemetry = status?.naukri360_telemetry?.[selectedPid];
+  const latestPerf = telemetry?.latest;
+  const prevPerf = telemetry?.previous;
 
-  const runDiscovery = async () => {
-    setDiscovering(true);
+  const callJson = async (url: string, body: any, label: string, msgBuilder?: (res: any) => string) => {
+    setBusyAction(label);
+    setActionMsg('');
     try {
-      await fetch('/api/naukri360/discover', {
+      const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile_id: selectedPid }),
-      });
+        body: JSON.stringify(body),
+      }).then((r) => r.json());
       onRefresh();
+      if (msgBuilder) {
+        setActionMsg(msgBuilder(res));
+      } else if (res?.error) {
+        setActionMsg(`Error: ${res.error}`);
+      }
+      return res;
     } finally {
-      setDiscovering(false);
+      setBusyAction('');
     }
   };
 
-  const tailorJobPdf = async (job: any) => {
-    setTailorMsg('');
-    const res = await fetch('/api/naukri360/tailor-resume', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        profile_id: selectedPid,
-        job_title: job.title,
-        company: job.company,
-        jd_text: job.snippet || '',
-      }),
-    }).then((r) => r.json());
-    if (res.ok) {
-      setTailorMsg(`Generated truthful PDF: ${res.filename} (prioritized: ${(res.prioritized_skills || []).join(', ') || 'core stack'})`);
-      setTimeout(() => setTailorMsg(''), 5000);
-    }
-  };
+  const runDiscovery = () =>
+    callJson('/api/naukri360/discover', { profile_id: selectedPid }, 'discover', (r) =>
+      `Discovered ${r?.funnel?.unique ?? 0} unique jobs across Recommended tabs & Fresh Search.`
+    );
+
+  const runTelemetry = () =>
+    callJson('/api/naukri360/telemetry', { profile_id: selectedPid }, 'telemetry', (r) =>
+      r.ok
+        ? `Telemetry updated: ${r.search_appearances} Search Appearances · ${r.recruiter_actions} Recruiter Actions · 7d Apply Match: ${r.apply_match_7d_pct}% (${r.matched_applies_7d}/${r.total_applies_7d}).`
+        : `Telemetry failed: ${r.error || 'Unknown error'}`
+    );
+
+  const runLiveOverhaul = () =>
+    callJson(
+      '/api/naukri360/overhaul',
+      { profile_id: selectedPid, update_experience: true, update_visibility: true },
+      'overhaul',
+      (r) =>
+        r.ok
+          ? `Live Overhaul applied (${r.variant}): ${(r.updated_sections || []).join(', ') || 'Synced'}`
+          : `Overhaul failed: ${r.error || 'Session not connected'}`
+    );
+
+  const run3DayCheck = () =>
+    callJson('/api/naukri360/overhaul-3day', { profile_id: selectedPid, force: true }, '3day', (r) =>
+      r.ok ? `3-Day Check: ${r.action}` : `3-Day Check failed: ${r.error}`
+    );
+
+  const runAutoApply = () =>
+    callJson('/api/naukri360/auto-apply', { profile_id: selectedPid }, 'apply', (r) =>
+      r.ok
+        ? `Auto-Apply finished (${r.mode}): Applied ${r.applied}, External ${r.external}, Queued ${r.queued}, Manual ${r.manual_review}, Low-Match Skipped ${r.skipped_low_match}.`
+        : `Auto-Apply failed: ${r.error || 'Unknown'}`
+    );
+
+  const tailorJobPdf = (job: any) =>
+    callJson(
+      '/api/naukri360/tailor-resume',
+      { profile_id: selectedPid, job_title: job.title, company: job.company, jd_text: job.snippet || '' },
+      'tailor',
+      (r) =>
+        r.ok
+          ? `Generated truthful PDF: ${r.filename} (prioritized: ${(r.prioritized_skills || []).join(', ') || 'core stack'})`
+          : `PDF error: ${r.error}`
+    );
 
   const addProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    await fetch('/api/naukri360/profiles/add', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    await callJson(
+      '/api/naukri360/profiles/add',
+      {
         name: newName,
         target_roles: newRoles.split(',').map((s) => s.trim()).filter(Boolean),
+        skills: newSkills.split(',').map((s) => s.trim()).filter(Boolean),
+        preferred_locations: newLocations.split(',').map((s) => s.trim()).filter(Boolean),
+        experience_years: newExp,
+        notice_period: newNotice,
         daily_target: newTarget,
-      }),
-    });
+        match_threshold: newThreshold,
+        apply_mode: newMode,
+      },
+      'add_profile',
+      () => `Profile "${newName}" created with isolated storage & browser session. Now upload its Resume PDF and click Connect Naukri.`
+    );
     setNewName('');
-    onRefresh();
   };
 
-  const updateProfileCfg = async (id: string, patch: any) => {
-    await fetch('/api/naukri360/profiles/update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, ...patch }),
-    });
-    onRefresh();
+  const updateProfileCfg = (id: string, patch: any) =>
+    callJson('/api/naukri360/profiles/update', { id, ...patch }, `upd_${id}`);
+
+  const deleteProfile = (id: string) =>
+    callJson('/api/naukri360/profiles/delete', { id }, `del_${id}`);
+
+  const connectNaukriSession = (id: string) =>
+    callJson('/api/naukri360/profiles/connect', { profile_id: id }, `conn_${id}`, (r) =>
+      r.connected
+        ? `Naukri session connected for profile "${id}"!`
+        : `Browser opened for "${id}" — log in on Naukri if not already signed in, then retry.`
+    );
+
+  const handleResumeUpload = (id: string, file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const b64 = String(reader.result || '');
+      callJson(
+        '/api/naukri360/profiles/upload-resume',
+        { profile_id: id, filename: file.name, content_base64: b64 },
+        `up_${id}`,
+        (r) => `Uploaded isolated resume for "${id}": ${r.filename} (${Math.round((r.bytes || 0) / 1024)} KB)`
+      );
+    };
+    reader.readAsDataURL(file);
   };
 
-  const deleteProfile = async (id: string) => {
-    await fetch('/api/naukri360/profiles/delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    onRefresh();
-  };
+  const saDelta = latestPerf && prevPerf ? latestPerf.search_appearances - prevPerf.search_appearances : null;
+  const raDelta = latestPerf && prevPerf ? latestPerf.recruiter_actions - prevPerf.recruiter_actions : null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Naukri 360 — Complete Overhaul &amp; Discovery</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Naukri 360 — Overhaul, 3-Day Momentum &amp; 30/Day Auto-Apply</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Evidence-based 13-section audit, Recruiter Resdex simulation, truthful JD resume tailoring &amp; multi-profile 30/day pipeline.
+            Live profile overhaul (CTC untouched, 3.8y exp), 3-day Search Appearance / Recruiter Action rotation, 100% apply-match guard &amp; multi-profile isolation.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -107,9 +172,9 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
           </select>
           <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
             {[
-              { id: 'audit', label: 'Profile Audit (13)' },
-              { id: 'sim', label: 'Resdex Simulation & Research' },
-              { id: 'discovery', label: '30/Day Discovery' },
+              { id: 'audit', label: 'Profile Audit & Overhaul' },
+              { id: 'sim', label: 'Resdex Sim & Research' },
+              { id: 'discovery', label: '30/Day Discovery & Apply' },
               { id: 'profiles', label: `Profiles (${profiles.length})` },
             ].map((t) => (
               <button
@@ -124,43 +189,102 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      {/* Live Telemetry & Score Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Profile Score (Before → Target)</div>
+          <div className="text-slate-400">Internal Profile Score</div>
           <div className="text-xl font-bold mt-0.5">
             <span className="text-amber-400">{report?.score_before ?? 0}</span> → <span className="text-emerald-400">{report?.score_after ?? 0}/100</span>
           </div>
         </div>
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Keyword Coverage (Sim)</div>
+          <div className="text-slate-400">Search Appearances</div>
           <div className="text-xl font-bold text-sky-400 mt-0.5">
-            {report?.recruiter_simulation?.avg_before_pct ?? 0}% → {report?.recruiter_simulation?.avg_after_pct ?? 0}%
+            {latestPerf?.search_appearances ?? '—'}
+            {saDelta !== null && (
+              <span className={`text-xs ml-1.5 ${saDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                ({saDelta >= 0 ? `+${saDelta}` : saDelta})
+              </span>
+            )}
           </div>
         </div>
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Recommended Jobs Found</div>
-          <div className="text-xl font-bold text-indigo-300 mt-0.5">{report?.recommended_jobs_available ?? 0}</div>
+          <div className="text-slate-400">Recruiter Actions</div>
+          <div className="text-xl font-bold text-indigo-300 mt-0.5">
+            {latestPerf?.recruiter_actions ?? '—'}
+            {raDelta !== null && (
+              <span className={`text-xs ml-1.5 ${raDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                ({raDelta >= 0 ? `+${raDelta}` : raDelta})
+              </span>
+            )}
+          </div>
         </div>
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Active Profiles</div>
-          <div className="text-xl font-bold text-emerald-300 mt-0.5">{profiles.filter((p) => p.active).length} / {profiles.length}</div>
+          <div className="text-slate-400">7-Day Apply Match (Target 100%)</div>
+          <div className="text-xl font-bold text-amber-300 mt-0.5">
+            {latestPerf ? `${latestPerf.apply_match_7d_pct}%` : '—'}
+            {latestPerf && <span className="text-[11px] text-slate-400 font-normal ml-1.5">({latestPerf.matched_applies_7d}/{latestPerf.total_applies_7d})</span>}
+          </div>
+        </div>
+        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
+          <div className="text-slate-400">Today Applied / Active Profiles</div>
+          <div className="text-xl font-bold text-emerald-300 mt-0.5">
+            {telemetry?.today_applied ?? 0} · {profiles.filter((p) => p.active).length}/{profiles.length}
+          </div>
         </div>
       </div>
+
+      {actionMsg && (
+        <div className="bg-indigo-500/15 border border-indigo-500/30 text-indigo-200 rounded-xl px-4 py-2.5 text-xs">
+          {actionMsg}
+        </div>
+      )}
 
       {tab === 'audit' && report && (
         <div className="space-y-4 text-xs">
           <div className="bg-slate-900/70 border border-indigo-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="font-semibold text-indigo-200">Complete Account Inventory &amp; Before/After Approval</div>
-              <div className="text-slate-400">{report.score_disclaimer}</div>
+              <div className="font-semibold text-indigo-200">Automated Live Overhaul &amp; 3-Day Momentum Loop</div>
+              <div className="text-slate-400">
+                Updates Resume PDF, Headline, Summary, Standardized Key Skills, 3.8y Experience &amp; Visibility (CTC untouched). Auto-checks every 3 days.
+              </div>
             </div>
-            <button
-              onClick={() => post('/api/naukri/refresh')}
-              className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-            >
-              Sync Safe Sections (Headline / Summary / Key Skills)
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                disabled={!!busyAction}
+                onClick={runTelemetry}
+                className="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-white font-medium disabled:opacity-50"
+              >
+                {busyAction === 'telemetry' ? 'Fetching Telemetry...' : 'Refresh Naukri Metrics'}
+              </button>
+              <button
+                disabled={!!busyAction}
+                onClick={run3DayCheck}
+                className="h-9 px-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-semibold disabled:opacity-50"
+              >
+                {busyAction === '3day' ? 'Checking Momentum...' : 'Run 3-Day Check Now'}
+              </button>
+              <button
+                disabled={!!busyAction}
+                onClick={runLiveOverhaul}
+                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
+              >
+                {busyAction === 'overhaul' ? 'Applying Overhaul...' : 'Apply Live Overhaul Now'}
+              </button>
+            </div>
           </div>
+
+          {(telemetry?.overhauls?.length ?? 0) > 0 && (
+            <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5 space-y-1.5">
+              <div className="font-semibold text-slate-200">Recent Overhaul History</div>
+              {telemetry!.overhauls.slice().reverse().slice(0, 4).map((ov: any, idx: number) => (
+                <div key={idx} className="flex flex-wrap justify-between text-slate-400 border-t border-white/5 pt-1.5">
+                  <span>{ov.timestamp} · <strong className="text-slate-200">{ov.variant_name}</strong></span>
+                  <span>{(ov.updated_sections || []).join(', ')}</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="bg-slate-900/70 border border-white/10 rounded-xl overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -248,20 +372,29 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
         <div className="space-y-4 text-xs">
           <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="font-semibold text-sm">30/Day Job Discovery (Recommended Jobs + Date-Sorted Search)</div>
+              <div className="font-semibold text-sm">30/Day Job Discovery &amp; Match-Guarded Auto-Apply</div>
               <div className="text-slate-400">
                 Funnel: Discovered {discovery.funnel?.discovered ?? 0} → Unique {discovery.funnel?.unique ?? 0} → Eligible (70+) {discovery.funnel?.eligible ?? 0} → Manual Review {discovery.funnel?.manual_review ?? 0} → Rejected {discovery.funnel?.rejected ?? 0}
               </div>
             </div>
-            <button
-              disabled={discovering}
-              onClick={runDiscovery}
-              className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50"
-            >
-              {discovering ? 'Discovering Jobs...' : 'Discover & Score Jobs Now'}
-            </button>
+            <div className="flex gap-2">
+              <button
+                disabled={!!busyAction}
+                onClick={runDiscovery}
+                className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50"
+              >
+                {busyAction === 'discover' ? 'Discovering Jobs...' : 'Discover & Score Jobs'}
+              </button>
+              <button
+                disabled={!!busyAction}
+                onClick={runAutoApply}
+                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
+              >
+                {busyAction === 'apply' ? 'Auto-Applying...' : 'Run 30/Day Auto-Apply'}
+              </button>
+            </div>
           </div>
-          {tailorMsg && <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl px-4 py-2">{tailorMsg}</div>}
+
           <div className="space-y-2">
             {(discovery.jobs || []).map((j: any, i: number) => (
               <div key={i} className="bg-slate-900/70 border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
@@ -291,53 +424,119 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
 
       {tab === 'profiles' && (
         <div className="space-y-4 text-xs">
-          <form onSubmit={addProfile} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <input required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Profile Name *" className="bg-slate-950 border border-white/10 rounded-lg p-2" />
-            <input value={newRoles} onChange={(e) => setNewRoles(e.target.value)} placeholder="Target Roles (comma-separated)" className="bg-slate-950 border border-white/10 rounded-lg p-2 sm:col-span-2" />
-            <div className="flex gap-2">
-              <input type="number" value={newTarget} onChange={(e) => setNewTarget(Number(e.target.value))} className="bg-slate-950 border border-white/10 rounded-lg p-2 w-20" />
-              <button type="submit" className="flex-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">+ Add Profile</button>
-            </div>
-          </form>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {profiles.map((p) => (
-              <div key={p.id} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-semibold text-sm text-white">{p.name}</div>
-                    <div className="text-slate-400">Session: <code>sessions/{p.session_name}</code> · Threshold: {p.match_threshold}+</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => updateProfileCfg(p.id, { active: !p.active })}
-                      className={`px-2.5 py-1 rounded-lg font-semibold ${p.active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}
-                    >
-                      {p.active ? 'Active' : 'Paused'}
-                    </button>
-                    {p.id !== 'default' && (
-                      <button onClick={() => deleteProfile(p.id)} className="text-slate-500 hover:text-rose-400">✕</button>
-                    )}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={p.apply_mode}
-                    onChange={(e) => updateProfileCfg(p.id, { apply_mode: e.target.value })}
-                    className="bg-slate-950 border border-white/10 rounded-lg p-2"
-                  >
-                    <option value="discovery_only">Discovery Only</option>
-                    <option value="assisted">Assisted Apply</option>
-                    <option value="authorized_auto">Authorized Auto-Apply</option>
-                  </select>
-                  <input
-                    type="number"
-                    value={p.daily_target}
-                    onChange={(e) => updateProfileCfg(p.id, { daily_target: Number(e.target.value) })}
-                    className="bg-slate-950 border border-white/10 rounded-lg p-2"
-                  />
-                </div>
+          <form onSubmit={addProfile} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+            <div className="font-semibold text-sm text-white">Add New Isolated Naukri Candidate Profile</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input required value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Candidate / Profile Name *" className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+              <input value={newRoles} onChange={(e) => setNewRoles(e.target.value)} placeholder="Target Roles (comma-separated)" className="bg-slate-950 border border-white/10 rounded-lg p-2 sm:col-span-2" />
+              <input value={newSkills} onChange={(e) => setNewSkills(e.target.value)} placeholder="Core Skills (comma-separated)" className="bg-slate-950 border border-white/10 rounded-lg p-2 sm:col-span-2" />
+              <input value={newLocations} onChange={(e) => setNewLocations(e.target.value)} placeholder="Preferred Locations" className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+              <div className="flex items-center gap-2 bg-slate-950 border border-white/10 rounded-lg px-2">
+                <span className="text-slate-400 whitespace-nowrap">Exp (yrs):</span>
+                <input type="number" step="0.1" value={newExp} onChange={(e) => setNewExp(Number(e.target.value))} className="bg-transparent p-1.5 w-full outline-none" />
               </div>
-            ))}
+              <input value={newNotice} onChange={(e) => setNewNotice(e.target.value)} placeholder="Notice Period (e.g. 15 days)" className="bg-slate-950 border border-white/10 rounded-lg p-2" />
+              <div className="flex gap-2">
+                <input type="number" value={newTarget} onChange={(e) => setNewTarget(Number(e.target.value))} title="Daily Target" className="bg-slate-950 border border-white/10 rounded-lg p-2 w-20" />
+                <input type="number" value={newThreshold} onChange={(e) => setNewThreshold(Number(e.target.value))} title="Min Match Score" className="bg-slate-950 border border-white/10 rounded-lg p-2 w-20" />
+                <select value={newMode} onChange={(e) => setNewMode(e.target.value)} className="bg-slate-950 border border-white/10 rounded-lg p-2 flex-1">
+                  <option value="discovery_only">Discovery Only</option>
+                  <option value="assisted">Assisted Apply</option>
+                  <option value="authorized_auto">Auto-Apply</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" disabled={!!busyAction} className="h-9 px-5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50">
+              + Create Isolated Profile
+            </button>
+          </form>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {profiles.map((p) => {
+              const pTel = status?.naukri360_telemetry?.[p.id];
+              return (
+                <div key={p.id} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-white">{p.name}</span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${p.connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                          {p.connected ? 'Naukri Connected' : 'Login Required'}
+                        </span>
+                      </div>
+                      <div className="text-slate-400 mt-0.5">
+                        Session: <code>sessions/{p.session_name}</code> · Exp: {p.experience_years ?? 3.8}y · Threshold: {p.match_threshold}+
+                      </div>
+                      <div className="text-slate-400">
+                        Resume: <span className="text-slate-200">{p.resume_filename || p.resume_path || 'Default base PDF'}</span>
+                      </div>
+                      {pTel?.latest && (
+                        <div className="text-sky-300 mt-0.5">
+                          Search Appearances: {pTel.latest.search_appearances} · Recruiter Actions: {pTel.latest.recruiter_actions} · 7d Match: {pTel.latest.apply_match_7d_pct}%
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => updateProfileCfg(p.id, { active: !p.active })}
+                        className={`px-2.5 py-1 rounded-lg font-semibold ${p.active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}
+                      >
+                        {p.active ? 'Active' : 'Paused'}
+                      </button>
+                      {p.id !== 'default' && (
+                        <button onClick={() => deleteProfile(p.id)} className="text-slate-500 hover:text-rose-400">✕</button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={p.apply_mode}
+                      onChange={(e) => updateProfileCfg(p.id, { apply_mode: e.target.value })}
+                      className="bg-slate-950 border border-white/10 rounded-lg p-2"
+                    >
+                      <option value="discovery_only">Discovery Only</option>
+                      <option value="assisted">Assisted Apply</option>
+                      <option value="authorized_auto">Auto-Apply</option>
+                    </select>
+                    <input
+                      type="number"
+                      value={p.daily_target}
+                      onChange={(e) => updateProfileCfg(p.id, { daily_target: Number(e.target.value) })}
+                      title="Daily Target"
+                      className="bg-slate-950 border border-white/10 rounded-lg p-2"
+                    />
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={p.experience_years ?? 3.8}
+                      onChange={(e) => updateProfileCfg(p.id, { experience_years: Number(e.target.value) })}
+                      title="Experience Years"
+                      className="bg-slate-950 border border-white/10 rounded-lg p-2"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      disabled={!!busyAction}
+                      onClick={() => connectNaukriSession(p.id)}
+                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold disabled:opacity-50"
+                    >
+                      {busyAction === `conn_${p.id}` ? 'Waiting for Login...' : 'Connect Naukri Login'}
+                    </button>
+                    <label className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 font-medium cursor-pointer">
+                      Upload Resume PDF
+                      <input
+                        type="file"
+                        accept=".pdf"
+                        className="hidden"
+                        onChange={(e) => handleResumeUpload(p.id, e.target.files?.[0])}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
