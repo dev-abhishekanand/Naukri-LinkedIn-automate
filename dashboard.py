@@ -2173,6 +2173,30 @@ def compute_daily_focus(interviews: list[dict], crm_jobs: list[dict], manual_job
     return moves[:5]
 
 
+active_proc_ref: list = [None]
+
+
+def stop_subprocess() -> bool:
+    proc = active_proc_ref[0]
+    if proc is None:
+        with state_lock:
+            run_state["is_running"] = False
+        return False
+    try:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except Exception:
+            proc.kill()
+    except Exception:
+        pass
+    active_proc_ref[0] = None
+    with state_lock:
+        run_state["is_running"] = False
+        run_state["logs"].append(f"[{datetime.now().strftime('%H:%M:%S')}] Stopped by user.")
+    return True
+
+
 def run_subprocess(cmd: list[str], task_name: str):
     with state_lock:
         if run_state["is_running"]:
@@ -2193,6 +2217,7 @@ def run_subprocess(cmd: list[str], task_name: str):
                 text=True,
                 bufsize=1,
             )
+            active_proc_ref[0] = proc
             assert proc.stdout is not None
             for line in proc.stdout:
                 line = line.rstrip()
@@ -2204,6 +2229,7 @@ def run_subprocess(cmd: list[str], task_name: str):
             with state_lock:
                 run_state["logs"].append(f"ERROR: {exc}")
         finally:
+            active_proc_ref[0] = None
             with state_lock:
                 run_state["is_running"] = False
                 run_state["last_run"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -2367,6 +2393,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/run":
             started = run_subprocess([sys.executable, "-u", "morning_optimizer.py"], "Morning Optimizer (Naukri + LinkedIn)")
             self._send_json({"ok": started, "message": "Started" if started else "Already running"}, 200 if started else 409)
+            return
+
+        if path == "/api/stop":
+            stopped = stop_subprocess()
+            self._send_json({"ok": True, "stopped": stopped})
             return
 
         if path == "/api/apply/naukri":

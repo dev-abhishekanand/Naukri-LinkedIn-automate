@@ -64,6 +64,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           >
             {isRunning ? 'Running...' : 'Run Morning Optimizer'}
           </button>
+          {isRunning && (
+            <button
+              onClick={() => post('/api/stop')}
+              className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
+            >
+              Stop Task
+            </button>
+          )}
         </div>
       </div>
 

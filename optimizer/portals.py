@@ -74,11 +74,15 @@ def auto_apply_naukri(
                         search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}{page_suffix}?jobAge={max_age_days}&experience=4&sort=date{wfh_param}"
                         _plog("naukri", f"[naukri-apply] Searching (p{page_num}): {search_url}")
                         page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                        page.wait_for_timeout(2000)
+                        if "access denied" in (page.title() or "").lower():
+                            _plog("naukri", "[naukri-apply] Access Denied / rate-limited by Naukri — stopping early to protect session.")
+                            return applied_count
                         try:
                             page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
                         except Exception:
                             break
-                        page.wait_for_timeout(1200)
+                        page.wait_for_timeout(1500)
 
                         cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
                         _plog("naukri", f"[naukri-apply] Found {len(cards)} jobs for '{role}' in '{loc}' p{page_num}.")

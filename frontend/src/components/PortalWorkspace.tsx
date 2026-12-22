@@ -93,6 +93,14 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
         >
           {isRunning ? 'Running...' : `Auto-Apply ${PORTAL_META[p].name}`}
         </button>
+        {isRunning && (
+          <button
+            onClick={() => post('/api/stop')}
+            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold"
+          >
+            Stop
+          </button>
+        )}
       </div>
     </div>
 
