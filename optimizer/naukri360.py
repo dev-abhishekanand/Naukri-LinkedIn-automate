@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -8,8 +9,96 @@ from .config import DATA_DIR, PROFILE_PATH, RESUME_SRC, ROOT_DIR, SESSIONS_DIR, 
 
 PROFILES_DIR = DATA_DIR / "profiles"
 PROFILES_INDEX_PATH = DATA_DIR / "naukri360_profiles.json"
+GLOBAL_COMPANIES_PATH = DATA_DIR / "naukri360_global_companies.json"
 AUDIT_SNAPSHOT_PATH = DATA_DIR / "naukri_audit_snapshot.json"
 AUDIT_EXTRA_PATH = DATA_DIR / "naukri_audit_extra.json"
+
+_LOCK_GUARD = threading.Lock()
+_SESSION_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _session_lock(session_name: str) -> threading.RLock:
+    with _LOCK_GUARD:
+        if session_name not in _SESSION_LOCKS:
+            _SESSION_LOCKS[session_name] = threading.RLock()
+        return _SESSION_LOCKS[session_name]
+
+
+def _ordinal_day(day: int) -> str:
+    if 11 <= (day % 100) <= 13:
+        return f"{day}th"
+    return f"{day}{({1: 'st', 2: 'nd', 3: 'rd'}.get(day % 10, 'th'))}"
+
+
+def create_dated_resume_pdf(profile_id: str = "default") -> Path:
+    items = load_naukri_profiles()
+    prof = next((p for p in items if p["id"] == profile_id), _default_profile_record())
+    pdir = get_profile_storage_dir(profile_id)
+    dated_dir = pdir / "dated_resumes"
+    dated_dir.mkdir(parents=True, exist_ok=True)
+    src = pdir / "resume.pdf"
+    if not src.exists():
+        src = RESUME_SRC
+    now = datetime.now()
+    raw_name = re.sub(r"\s*\(.*?\)\s*", "", prof.get("name") or "Abhishek_Anand").strip()
+    clean_name = re.sub(r"[^a-zA-Z0-9]+", "_", raw_name).strip("_") or "Abhishek_Anand"
+    dated_name = f"{clean_name}_{_ordinal_day(now.day)}{now.strftime('%B')}.pdf"
+    dest = dated_dir / dated_name
+    if src.exists():
+        shutil.copy2(src, dest)
+    return dest
+
+
+def list_profile_resumes(profile_id: str = "default") -> dict:
+    pdir = get_profile_storage_dir(profile_id)
+    dated_dir = pdir / "dated_resumes"
+    tailored_dir = pdir / "tailored_resumes"
+    out = {"dated": [], "tailored": []}
+    for kind, d in (("dated", dated_dir), ("tailored", tailored_dir)):
+        if d.exists():
+            files = sorted(d.glob("*.pdf"), key=lambda f: f.stat().st_mtime, reverse=True)
+            for f in files[:30]:
+                st = f.stat()
+                out[kind].append({
+                    "filename": f.name,
+                    "rel_path": f"{profile_id}/{d.name}/{f.name}",
+                    "size_kb": round(st.st_size / 1024, 1),
+                    "updated_at": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                })
+    return out
+
+
+def _norm_company(company: str) -> str:
+    c = (company or "").lower()
+    c = re.sub(r"\b(pvt|private|ltd|limited|inc|llc|llp|corp|corporation|india|technologies|technology|solutions|services|systems|software)\b", "", c)
+    return re.sub(r"[^a-z0-9]", "", c).strip()
+
+
+def _load_global_companies() -> dict[str, dict]:
+    data = json.loads(GLOBAL_COMPANIES_PATH.read_text(encoding="utf-8")) if GLOBAL_COMPANIES_PATH.exists() else {}
+    # Seed from all existing profile application logs so history is respected immediately
+    if PROFILES_DIR.exists():
+        for pdir in PROFILES_DIR.iterdir():
+            apps_f = pdir / "applications.json"
+            if apps_f.is_file():
+                try:
+                    for a in json.loads(apps_f.read_text(encoding="utf-8")):
+                        if a.get("status") == "applied":
+                            ck = _norm_company(a.get("company", ""))
+                            if ck and ck not in data:
+                                data[ck] = {"company": a.get("company"), "profile_id": pdir.name, "date": a.get("date")}
+                except Exception:
+                    pass
+    return data
+
+
+def _record_global_company(company: str, profile_id: str, title: str, url: str):
+    ck = _norm_company(company)
+    if not ck:
+        return
+    data = _load_global_companies()
+    data[ck] = {"company": company, "profile_id": profile_id, "title": title, "url": url, "date": datetime.now().strftime("%Y-%m-%d")}
+    GLOBAL_COMPANIES_PATH.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 RESEARCH_BLUEPRINT = [
@@ -454,7 +543,8 @@ def score_job_0_100(title: str, jd_text: str, profile: dict) -> dict:
 
     role_hit = any(tok in t_low for r in roles for tok in r.split() if len(tok) > 2) or any(k in t_low for k in ("react", "frontend", "front-end", "next.js", "ui ", "javascript", "typescript"))
     matched = [s for s in skills if s in jd_low]
-    score = 45 if role_hit else 25
+    is_snippet = len(jd_text or "") <= 450
+    score = (56 if is_snippet else 45) if role_hit else 25
     score += min(45, len(matched) * 7)
     if "remote" in jd_low or "india" in jd_low:
         score += 5
@@ -548,75 +638,76 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
     sess_name = prof.get("session_name") or "naukri"
 
     raw_found: list[dict] = []
-    with sync_playwright() as p:
-        ctx = launch_context(p, sess_name, headless=False)
-        page = ctx.new_page()
-        try:
-            # 1. Naukri Recommended Jobs (Handpicked + Preferences tabs)
-            page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4500)
-            for tab_name in (None, "Preferences", "You might like"):
-                if tab_name:
-                    try:
-                        tbtn = page.locator(f"text={tab_name}").first
-                        if tbtn.count() > 0:
-                            tbtn.click()
-                            page.wait_for_timeout(2500)
-                    except Exception:
-                        continue
-                for card in page.locator("article.jobTuple, .jobTuple").all()[:30]:
-                    try:
-                        t_el = card.locator(".title, a.title").first
-                        title = t_el.inner_text().strip() if t_el.count() > 0 else ""
-                        link_el = card.locator("a[href*='job-listings']").first
-                        href = (link_el.get_attribute("href") or "") if link_el.count() > 0 else ""
-                        if href.startswith("/"):
-                            href = f"https://www.naukri.com{href}"
-                        if not href:
-                            jid = card.get_attribute("data-job-id") or ""
-                            if jid:
-                                href = f"https://www.naukri.com/job-listings-{jid}"
-                        snippet = card.inner_text()[:400]
-                        comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .subTitle").first
-                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else ""
-                        if not company:
-                            lines = [ln.strip() for ln in snippet.splitlines() if ln.strip()]
-                            company = lines[1] if len(lines) > 1 else "Company"
-                        if title and href:
-                            src_label = f"Recommended ({tab_name or 'Handpicked'})"
-                            raw_found.append({"title": title, "company": company, "url": href, "source": src_label, "snippet": snippet})
-                    except Exception:
-                        continue
+    with _session_lock(sess_name):
+        with sync_playwright() as p:
+            ctx = launch_context(p, sess_name, headless=False)
+            page = ctx.new_page()
+            try:
+                # 1. Naukri Recommended Jobs (Handpicked + Preferences tabs)
+                page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4500)
+                for tab_name in (None, "Preferences", "You might like"):
+                    if tab_name:
+                        try:
+                            tbtn = page.locator(f"text={tab_name}").first
+                            if tbtn.count() > 0:
+                                tbtn.click()
+                                page.wait_for_timeout(2500)
+                        except Exception:
+                            continue
+                    for card in page.locator("article.jobTuple, .jobTuple").all()[:30]:
+                        try:
+                            t_el = card.locator(".title, a.title").first
+                            title = t_el.inner_text().strip() if t_el.count() > 0 else ""
+                            link_el = card.locator("a[href*='job-listings']").first
+                            href = (link_el.get_attribute("href") or "") if link_el.count() > 0 else ""
+                            if href.startswith("/"):
+                                href = f"https://www.naukri.com{href}"
+                            if not href:
+                                jid = card.get_attribute("data-job-id") or ""
+                                if jid:
+                                    href = f"https://www.naukri.com/job-listings-{jid}"
+                            snippet = card.inner_text()[:400]
+                            comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .subTitle").first
+                            company = comp_el.inner_text().strip() if comp_el.count() > 0 else ""
+                            if not company:
+                                lines = [ln.strip() for ln in snippet.splitlines() if ln.strip()]
+                                company = lines[1] if len(lines) > 1 else "Company"
+                            if title and href:
+                                src_label = f"Recommended ({tab_name or 'Handpicked'})"
+                                raw_found.append({"title": title, "company": company, "url": href, "source": src_label, "snippet": snippet})
+                        except Exception:
+                            continue
 
-            # 2. Targeted fresh search across primary React/Frontend roles
-            for slug, q in (
-                ("react-developer", "react developer"),
-                ("frontend-developer", "frontend developer"),
-                ("next-js-developer", "next js developer"),
-            ):
-                if len(raw_found) >= max_items:
-                    break
-                page.goto(
-                    f"https://www.naukri.com/{slug}-jobs?k={q.replace(' ', '%20')}&experience=4&jobAge=2",
-                    wait_until="domcontentloaded",
-                    timeout=25000,
-                )
-                page.wait_for_timeout(4000)
-                for card in page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()[:20]:
-                    try:
-                        t_el = card.locator("a.title, a.jobTitle, .row1 a").first
-                        title = t_el.inner_text().strip() if t_el.count() > 0 else ""
-                        href = (t_el.get_attribute("href") or "") if t_el.count() > 0 else ""
-                        if href.startswith("/"):
-                            href = f"https://www.naukri.com{href}"
-                        comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
-                        company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
-                        if title and href:
-                            raw_found.append({"title": title, "company": company, "url": href, "source": "Fresh Search (<=2d)", "snippet": card.inner_text()[:400]})
-                    except Exception:
-                        continue
-        finally:
-            ctx.close()
+                # 2. Targeted fresh search across primary React/Frontend roles
+                for slug, q in (
+                    ("react-developer", "react developer"),
+                    ("frontend-developer", "frontend developer"),
+                    ("next-js-developer", "next js developer"),
+                ):
+                    if len(raw_found) >= max_items:
+                        break
+                    page.goto(
+                        f"https://www.naukri.com/{slug}-jobs?k={q.replace(' ', '%20')}&experience=4&jobAge=2",
+                        wait_until="domcontentloaded",
+                        timeout=25000,
+                    )
+                    page.wait_for_timeout(4000)
+                    for card in page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()[:20]:
+                        try:
+                            t_el = card.locator("a.title, a.jobTitle, .row1 a").first
+                            title = t_el.inner_text().strip() if t_el.count() > 0 else ""
+                            href = (t_el.get_attribute("href") or "") if t_el.count() > 0 else ""
+                            if href.startswith("/"):
+                                href = f"https://www.naukri.com{href}"
+                            comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
+                            company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                            if title and href:
+                                raw_found.append({"title": title, "company": company, "url": href, "source": "Fresh Search (<=2d)", "snippet": card.inner_text()[:400]})
+                        except Exception:
+                            continue
+            finally:
+                ctx.close()
 
     seen_u, seen_k = set(), set()
     unique_jobs = []
@@ -761,35 +852,36 @@ def capture_profile_audit_snapshot(profile_id: str = "default") -> dict:
     rem_sections = {}
     rec_count = 0
 
-    with sync_playwright() as p:
-        ctx = launch_context(p, sess, headless=False)
-        page = ctx.new_page()
-        try:
-            page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4500)
-            if "nlogin" in page.url.lower():
-                return {"ok": False, "error": "Not logged in"}
-            for sid in ("#lazyAttachCV", "#lazyResumeHead", "#lazyKeySkills", "#lazyEmployment", "#lazyEducation", "#lazyITSkills", "#lazyProfileSummary"):
-                el = page.locator(sid).first
-                if el.count() > 0:
-                    sections_out.append({"id": sid, "text": el.inner_text()[:1500]})
-            hd_el = page.locator(".hdn, .basic-details, [class*='profileHeader']").first
-            if hd_el.count() > 0:
-                hdr_txt = hd_el.inner_text()[:400]
-            for name_k, sel in (("Projects", "#lazyProject"), ("Accomplishments", "#lazyAccomplishment"), ("Career profile", "#lazyDesiredProfile"), ("Personal details", "#lazyPersonalDetail")):
-                el = page.locator(sel).first
-                if el.count() > 0:
-                    rem_sections[name_k] = el.inner_text()[:600]
+    with _session_lock(sess):
+        with sync_playwright() as p:
+            ctx = launch_context(p, sess, headless=False)
+            page = ctx.new_page()
+            try:
+                page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4500)
+                if "nlogin" in page.url.lower():
+                    return {"ok": False, "error": "Not logged in"}
+                for sid in ("#lazyAttachCV", "#lazyResumeHead", "#lazyKeySkills", "#lazyEmployment", "#lazyEducation", "#lazyITSkills", "#lazyProfileSummary"):
+                    el = page.locator(sid).first
+                    if el.count() > 0:
+                        sections_out.append({"id": sid, "text": el.inner_text()[:1500]})
+                hd_el = page.locator(".hdn, .basic-details, [class*='profileHeader']").first
+                if hd_el.count() > 0:
+                    hdr_txt = hd_el.inner_text()[:400]
+                for name_k, sel in (("Projects", "#lazyProject"), ("Accomplishments", "#lazyAccomplishment"), ("Career profile", "#lazyDesiredProfile"), ("Personal details", "#lazyPersonalDetail")):
+                    el = page.locator(sel).first
+                    if el.count() > 0:
+                        rem_sections[name_k] = el.inner_text()[:600]
 
-            page.goto("https://www.naukri.com/mnjuser/settings/communication", wait_until="domcontentloaded", timeout=25000)
-            page.wait_for_timeout(2500)
-            settings_txt = page.inner_text("body")[:800]
+                page.goto("https://www.naukri.com/mnjuser/settings/communication", wait_until="domcontentloaded", timeout=25000)
+                page.wait_for_timeout(2500)
+                settings_txt = page.inner_text("body")[:800]
 
-            page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=25000)
-            page.wait_for_timeout(3000)
-            rec_count = page.locator("article.jobTuple, .jobTuple").count()
-        finally:
-            ctx.close()
+                page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=25000)
+                page.wait_for_timeout(3000)
+                rec_count = page.locator("article.jobTuple, .jobTuple").count()
+            finally:
+                ctx.close()
 
     (pdir / "audit_snapshot.json").write_text(
         json.dumps({"sections": sections_out, "settings_info": settings_txt, "recommended_count": rec_count}, indent=2),
@@ -861,34 +953,35 @@ def fetch_naukri_performance_telemetry(profile_id: str = "default") -> dict:
     apply_match_pct = 0.0
     connected = False
 
-    with sync_playwright() as p:
-        ctx = launch_context(p, sess, headless=False)
-        page = ctx.new_page()
-        try:
-            page.goto("https://www.naukri.com/mnjuser/performance", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4000)
-            if "nlogin" not in page.url.lower():
-                connected = True
-                perf_txt = page.inner_text("body")
-                m_sa = re.search(r"(\d[\d,]*)\s*Search appearances", perf_txt, re.I)
-                m_ra = re.search(r"(\d[\d,]*)\s*Recruiter actions", perf_txt, re.I)
-                if m_sa:
-                    search_app = int(m_sa.group(1).replace(",", ""))
-                if m_ra:
-                    recruiter_act = int(m_ra.group(1).replace(",", ""))
+    with _session_lock(sess):
+        with sync_playwright() as p:
+            ctx = launch_context(p, sess, headless=False)
+            page = ctx.new_page()
+            try:
+                page.goto("https://www.naukri.com/mnjuser/performance", wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4000)
+                if "nlogin" not in page.url.lower():
+                    connected = True
+                    perf_txt = page.inner_text("body")
+                    m_sa = re.search(r"(\d[\d,]*)\s*Search appearances", perf_txt, re.I)
+                    m_ra = re.search(r"(\d[\d,]*)\s*Recruiter actions", perf_txt, re.I)
+                    if m_sa:
+                        search_app = int(m_sa.group(1).replace(",", ""))
+                    if m_ra:
+                        recruiter_act = int(m_ra.group(1).replace(",", ""))
 
-            page.goto("https://www.naukri.com/mnjuser/homepage", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4000)
-            if "nlogin" not in page.url.lower():
-                connected = True
-                home_txt = page.inner_text("body")
-                m_ap = re.search(r"(\d+)\s+out\s+of\s+(\d+)\s+applies\s+showed\s+a\s+match", home_txt, re.I)
-                if m_ap:
-                    matched_applies = int(m_ap.group(1))
-                    total_applies_7d = int(m_ap.group(2))
-                    apply_match_pct = round((matched_applies / total_applies_7d) * 100, 1) if total_applies_7d else 0.0
-        finally:
-            ctx.close()
+                page.goto("https://www.naukri.com/mnjuser/homepage", wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4000)
+                if "nlogin" not in page.url.lower():
+                    connected = True
+                    home_txt = page.inner_text("body")
+                    m_ap = re.search(r"(\d+)\s+out\s+of\s+(\d+)\s+applies\s+showed\s+a\s+match", home_txt, re.I)
+                    if m_ap:
+                        matched_applies = int(m_ap.group(1))
+                        total_applies_7d = int(m_ap.group(2))
+                        apply_match_pct = round((matched_applies / total_applies_7d) * 100, 1) if total_applies_7d else 0.0
+            finally:
+                ctx.close()
 
     entry = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -932,162 +1025,187 @@ def apply_live_profile_overhaul(
     sess = prof.get("session_name") or "naukri"
 
     pdir = get_profile_storage_dir(profile_id)
-    iso_resume = pdir / "resume.pdf"
-    resume_file = iso_resume if iso_resume.exists() else RESUME_SRC
+    dated_pdf = create_dated_resume_pdf(profile_id)
+    resume_file = dated_pdf if dated_pdf.exists() else RESUME_SRC
     updated_sections: list[str] = []
 
-    with sync_playwright() as p:
-        ctx = launch_context(p, sess, headless=False)
-        page = ctx.new_page()
-        try:
-            page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4500)
-            if "nlogin" in page.url.lower():
-                return {"ok": False, "error": "Naukri session not logged in. Click Connect Naukri first."}
+    with _session_lock(sess):
+        with sync_playwright() as p:
+            ctx = launch_context(p, sess, headless=False)
+            page = ctx.new_page()
+            page.set_default_timeout(5000)
+            try:
+                page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4000)
+                if "nlogin" in page.url.lower():
+                    return {"ok": False, "error": "Naukri session not logged in. Click Connect Naukri first."}
 
-            # 1. Resume upload (freshness signal)
-            if resume_file.exists():
+                def _click_save():
+                    for s_sel in (
+                        ".lightbox button:has-text('Save')",
+                        "[class*='modal'] button:has-text('Save')",
+                        "button.btn-dark-ot:has-text('Save')",
+                        "form button:has-text('Save')",
+                        "button:has-text('Save')",
+                    ):
+                        btn = page.locator(s_sel).first
+                        if btn.count() > 0 and btn.is_visible():
+                            btn.click(timeout=4000)
+                            return True
+                    return False
+
+                # 1. Dated Resume PDF upload (e.g. Abhishek_Anand_22ndDecember.pdf)
+                if resume_file.exists():
+                    try:
+                        up = page.locator("#attachCV, input[type='file']").first
+                        if up.count() > 0:
+                            up.set_input_files(str(resume_file))
+                            page.wait_for_timeout(2500)
+                            updated_sections.append(f"Dated Resume ({resume_file.name})")
+                    except Exception:
+                        pass
+
+                # 2. Resume Headline
                 try:
-                    up = page.locator("#attachCV, input[type='file']").first
-                    if up.count() > 0:
-                        up.set_input_files(str(resume_file))
-                        page.wait_for_timeout(3000)
-                        updated_sections.append("Resume PDF")
-                except Exception:
-                    pass
-
-            # 2. Resume Headline
-            try:
-                ed = page.locator("#lazyResumeHead .edit, #lazyResumeHead span.edit").first
-                if ed.count() > 0:
-                    ed.click()
-                    page.wait_for_timeout(1200)
-                    tb = page.locator("#resumeHeadlineTxt, textarea").first
-                    tb.fill(variant["headline"][:250])
-                    page.locator("button:has-text('Save')").first.click()
-                    page.wait_for_timeout(1500)
-                    updated_sections.append("Resume Headline")
-            except Exception:
-                pass
-
-            # 3. Profile Summary
-            try:
-                ed = page.locator("#lazyProfileSummary .edit, #lazyProfileSummary span.edit").first
-                if ed.count() > 0:
-                    ed.click()
-                    page.wait_for_timeout(1200)
-                    tb = page.locator("#profileSummaryTxt, textarea").first
-                    tb.fill(variant["summary"])
-                    page.locator("button:has-text('Save')").first.click()
-                    page.wait_for_timeout(1500)
-                    updated_sections.append("Profile Summary")
-            except Exception:
-                pass
-
-            # 4. Key Skills (standardized)
-            try:
-                ed = page.locator("#lazyKeySkills .edit, #lazyKeySkills span.edit").first
-                if ed.count() > 0:
-                    ed.click()
-                    page.wait_for_timeout(1200)
-                    inp = page.locator("#keySkillSugg, input[placeholder*='skill' i]").first
-                    if inp.count() > 0:
-                        for sk in (prof.get("skills") or variant["skills"])[:15]:
-                            inp.fill(sk)
-                            page.wait_for_timeout(500)
-                            inp.press("Enter")
-                        page.locator("#saveKeySkills, button:has-text('Save')").first.click()
-                        page.wait_for_timeout(1500)
-                        updated_sections.append("Key Skills")
-            except Exception:
-                pass
-
-            # 5. Basic Header (Clean Name + Experience -> 3.8y), explicitly leaving CTC untouched
-            if update_experience or header_name:
-                try:
-                    ed = page.locator(".hdn .edit, .basic-details .edit, [class*='profileHeader'] .edit").first
+                    sec = page.locator("#lazyResumeHead").first
+                    sec.scroll_into_view_if_needed(timeout=4000)
+                    ed = sec.locator("span.edit, .edit").first
                     if ed.count() > 0:
-                        ed.click()
-                        page.wait_for_timeout(1200)
-                        if header_name and header_name.strip():
-                            name_el = page.locator("#name, input[placeholder*='Name' i]").first
-                            if name_el.count() > 0:
-                                name_el.fill(header_name.strip())
-                                updated_sections.append(f"Basic Header Name ({header_name.strip()})")
-                        yr_el = page.locator("input[placeholder*='Years' i], #exp-years-droopeFor").first
-                        mo_el = page.locator("input[placeholder*='Months' i], #exp-months-droopeFor").first
-                        if update_experience and yr_el.count() > 0 and mo_el.count() > 0:
-                            exp_f = float(prof.get("experience_years") or 3.8)
-                            yrs = int(exp_f)
-                            mos = round((exp_f - yrs) * 12)
-                            yr_el.click()
-                            page.locator(f"li:has-text('{yrs} Year')").first.click()
-                            mo_el.click()
-                            page.locator(f"li:has-text('{mos} Month')").first.click()
-                            updated_sections.append(f"Experience ({yrs}y {mos}m, CTC untouched)")
-                        page.locator("#saveBasicDetailsBtn, button:has-text('Save')").first.click()
-                        page.wait_for_timeout(1500)
-                except Exception:
-                    pass
-
-            # 6. Standalone Projects (from verified dev-abhishekanand.github.io portfolio)
-            try:
-                proj_sec = page.locator("#lazyProject")
-                if proj_sec.count() > 0:
-                    existing_proj_txt = proj_sec.inner_text().lower()
-                    for proj in PORTFOLIO_PROJECTS[:3]:
-                        short_key = proj["title"].split("—")[0].strip().lower()
-                        if short_key in existing_proj_txt:
-                            continue
-                        add_btn = proj_sec.locator("span.add, a:has-text('Add project'), button:has-text('Add project')").first
-                        if add_btn.count() == 0:
-                            break
-                        add_btn.click()
-                        page.wait_for_timeout(1200)
-                        t_inp = page.locator("#projectTitle, input[placeholder*='Project title' i]").first
-                        if t_inp.count() > 0:
-                            t_inp.fill(proj["title"][:100])
-                        d_inp = page.locator("#projectDetails, textarea[placeholder*='Details of project' i], textarea").first
-                        if d_inp.count() > 0:
-                            d_inp.fill(f"{proj['details']} Live: {proj['url']}"[:1000])
-                        save_p = page.locator("#submitProject, button:has-text('Save')").first
-                        if save_p.count() > 0:
-                            save_p.click()
-                            page.wait_for_timeout(1500)
-                            updated_sections.append(f"Project ({proj['title'].split('—')[0].strip()})")
-            except Exception:
-                pass
-
-            # 7. IT Skills (standardize Last Used 2026 if editable)
-            try:
-                it_sec = page.locator("#lazyITSkills")
-                if it_sec.count() > 0 and "2026" not in it_sec.inner_text():
-                    ed_it = it_sec.locator(".edit").first
-                    if ed_it.count() > 0:
-                        ed_it.click()
+                        ed.click(timeout=4000)
                         page.wait_for_timeout(1000)
-                        save_it = page.locator("#saveITSkills, button:has-text('Save')").first
-                        if save_it.count() > 0:
-                            save_it.click()
-                            page.wait_for_timeout(1200)
-                            updated_sections.append("IT Skills (2026 refresh)")
-            except Exception:
-                pass
-
-            # 8. Communication & Privacy -> Immediately looking for a job
-            if update_visibility:
-                try:
-                    page.goto("https://www.naukri.com/mnjuser/settings/communication", wait_until="domcontentloaded", timeout=25000)
-                    page.wait_for_timeout(2500)
-                    imm = page.locator("text=Immediately looking for a job").first
-                    if imm.count() > 0:
-                        imm.click()
+                        tb = page.locator("#resumeHeadlineTxt, .lightbox textarea, textarea").first
+                        tb.fill(variant["headline"][:250])
+                        _click_save()
                         page.wait_for_timeout(1200)
-                        updated_sections.append("Visibility (Immediately looking)")
+                        updated_sections.append("Resume Headline")
                 except Exception:
                     pass
-        finally:
-            ctx.close()
+
+                # 3. Profile Summary
+                try:
+                    sec = page.locator("#lazyProfileSummary").first
+                    sec.scroll_into_view_if_needed(timeout=4000)
+                    page.wait_for_timeout(800)
+                    ed = sec.locator("span.edit, .edit").first
+                    if ed.count() > 0:
+                        ed.click(timeout=4000)
+                        page.wait_for_timeout(1000)
+                        tb = page.locator("#profileSummaryTxt, .lightbox textarea, textarea").first
+                        tb.fill(variant["summary"])
+                        _click_save()
+                        page.wait_for_timeout(1200)
+                        updated_sections.append("Profile Summary")
+                except Exception:
+                    pass
+
+                # 4. Key Skills (standardized)
+                try:
+                    sec = page.locator("#lazyKeySkills").first
+                    sec.scroll_into_view_if_needed(timeout=4000)
+                    page.wait_for_timeout(800)
+                    ed = sec.locator("span.edit, .edit").first
+                    if ed.count() > 0:
+                        ed.click(timeout=4000)
+                        page.wait_for_timeout(1000)
+                        inp = page.locator("#keySkillSugg, input[placeholder*='skill' i]").first
+                        if inp.count() > 0:
+                            for sk in (prof.get("skills") or variant["skills"])[:12]:
+                                inp.fill(sk)
+                                page.wait_for_timeout(350)
+                                inp.press("Enter")
+                            _click_save()
+                            page.wait_for_timeout(1200)
+                            updated_sections.append("Key Skills")
+                except Exception:
+                    pass
+
+                # 5. Basic Header (Clean Name + Experience -> 3.8y), explicitly leaving CTC untouched
+                if update_experience or header_name:
+                    try:
+                        ed = page.locator("#root .icon.edit, em.icon.edit, .hdn .edit").first
+                        if ed.count() > 0:
+                            ed.scroll_into_view_if_needed(timeout=3000)
+                            ed.click(timeout=4000)
+                            page.wait_for_timeout(1000)
+                            if header_name and header_name.strip():
+                                name_el = page.locator("#name, input[placeholder*='Name' i]").first
+                                if name_el.count() > 0:
+                                    name_el.fill(header_name.strip())
+                                    updated_sections.append(f"Basic Header Name ({header_name.strip()})")
+                            yr_el = page.locator("input[placeholder*='Years' i], #exp-years-droopeFor").first
+                            mo_el = page.locator("input[placeholder*='Months' i], #exp-months-droopeFor").first
+                            if update_experience and yr_el.count() > 0 and mo_el.count() > 0:
+                                exp_f = float(prof.get("experience_years") or 3.8)
+                                yrs = int(exp_f)
+                                mos = round((exp_f - yrs) * 12)
+                                yr_el.click(timeout=3000)
+                                page.locator(f"li:has-text('{yrs} Year')").first.click(timeout=3000)
+                                mo_el.click(timeout=3000)
+                                page.locator(f"li:has-text('{mos} Month')").first.click(timeout=3000)
+                                updated_sections.append(f"Experience ({yrs}y {mos}m, CTC untouched)")
+                            _click_save()
+                            page.wait_for_timeout(1200)
+                    except Exception:
+                        pass
+
+                # 6. Standalone Projects (from verified dev-abhishekanand.github.io portfolio)
+                try:
+                    proj_sec = page.locator("#lazyProject").first
+                    proj_sec.scroll_into_view_if_needed(timeout=4000)
+                    page.wait_for_timeout(800)
+                    if proj_sec.count() > 0:
+                        existing_proj_txt = proj_sec.inner_text().lower()
+                        for proj in PORTFOLIO_PROJECTS[:2]:
+                            short_key = proj["title"].split("—")[0].strip().lower()
+                            if short_key in existing_proj_txt:
+                                continue
+                            add_btn = proj_sec.locator("span.add, a:has-text('Add project'), button:has-text('Add project')").first
+                            if add_btn.count() == 0:
+                                break
+                            add_btn.click(timeout=4000)
+                            page.wait_for_timeout(1000)
+                            t_inp = page.locator("#projectTitle, input[placeholder*='Project title' i]").first
+                            if t_inp.count() > 0:
+                                t_inp.fill(proj["title"][:100])
+                            d_inp = page.locator("#projectDetails, textarea[placeholder*='Details of project' i], textarea").first
+                            if d_inp.count() > 0:
+                                d_inp.fill(f"{proj['details']} Live: {proj['url']}"[:1000])
+                            _click_save()
+                            page.wait_for_timeout(1200)
+                            updated_sections.append(f"Project ({proj['title'].split('—')[0].strip()})")
+                except Exception:
+                    pass
+
+                # 7. IT Skills (standardize Last Used 2026 if editable)
+                try:
+                    it_sec = page.locator("#lazyITSkills").first
+                    it_sec.scroll_into_view_if_needed(timeout=4000)
+                    page.wait_for_timeout(800)
+                    if it_sec.count() > 0 and "2026" not in it_sec.inner_text():
+                        ed_it = it_sec.locator("span.edit, .edit").first
+                        if ed_it.count() > 0:
+                            ed_it.click(timeout=4000)
+                            page.wait_for_timeout(900)
+                            _click_save()
+                            page.wait_for_timeout(1000)
+                            updated_sections.append("IT Skills (2026 refresh)")
+                except Exception:
+                    pass
+
+                # 8. Communication & Privacy -> Immediately looking for a job
+                if update_visibility:
+                    try:
+                        page.goto("https://www.naukri.com/mnjuser/settings/communication", wait_until="domcontentloaded", timeout=20000)
+                        page.wait_for_timeout(2000)
+                        imm = page.locator("text=Immediately looking for a job").first
+                        if imm.count() > 0:
+                            imm.click(timeout=4000)
+                            page.wait_for_timeout(1000)
+                            updated_sections.append("Visibility (Immediately looking)")
+                    except Exception:
+                        pass
+            finally:
+                ctx.close()
 
     now_iso = datetime.now().isoformat(timespec="seconds")
     for p in items:
@@ -1157,7 +1275,7 @@ def run_3day_overhaul_check(profile_id: str = "default", force: bool = False) ->
 
 
 def refresh_profile_resume_only(profile_id: str = "default") -> dict:
-    """Daily 08:45 AM resume PDF re-upload to keep Naukri 'Last Updated: Today' active."""
+    """Daily 08:45 AM dated resume PDF upload (e.g. Abhishek_Anand_22ndDecember.pdf)."""
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
 
@@ -1165,26 +1283,26 @@ def refresh_profile_resume_only(profile_id: str = "default") -> dict:
     prof = next((p for p in items if p["id"] == profile_id), None)
     if not prof:
         return {"ok": False, "error": "Profile not found"}
-    pdir = get_profile_storage_dir(profile_id)
-    iso_resume = pdir / "resume.pdf"
-    resume_file = iso_resume if iso_resume.exists() else RESUME_SRC
+    resume_file = create_dated_resume_pdf(profile_id)
     if not resume_file.exists():
         return {"ok": False, "error": "Resume file missing"}
 
+    sess = prof.get("session_name") or "naukri"
     refreshed = False
-    with sync_playwright() as p:
-        ctx = launch_context(p, prof.get("session_name") or "naukri", headless=False)
-        page = ctx.new_page()
-        try:
-            page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
-            page.wait_for_timeout(4000)
-            up = page.locator("#attachCV, input[type='file']").first
-            if up.count() > 0 and "nlogin" not in page.url.lower():
-                up.set_input_files(str(resume_file))
-                page.wait_for_timeout(3000)
-                refreshed = True
-        finally:
-            ctx.close()
+    with _session_lock(sess):
+        with sync_playwright() as p:
+            ctx = launch_context(p, sess, headless=False)
+            page = ctx.new_page()
+            try:
+                page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(4000)
+                up = page.locator("#attachCV, input[type='file']").first
+                if up.count() > 0 and "nlogin" not in page.url.lower():
+                    up.set_input_files(str(resume_file))
+                    page.wait_for_timeout(3000)
+                    refreshed = True
+            finally:
+                ctx.close()
     return {"ok": refreshed, "profile_id": profile_id, "resume": resume_file.name}
 
 
@@ -1272,62 +1390,85 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
     today = datetime.now().strftime("%Y-%m-%d")
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
-    disc = discover_naukri_jobs_for_profile(profile_id, max_items=90)
-    candidates = [j for j in disc.get("jobs", []) if norm_url(j.get("url", "")) not in seen_urls and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys]
+    global_companies = _load_global_companies()
+    disc = discover_naukri_jobs_for_profile(profile_id, max_items=110)
+    candidates = [
+        j for j in disc.get("jobs", [])
+        if norm_url(j.get("url", "")) not in seen_urls
+        and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
+    ]
 
-    results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "queued": 0}
+    results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0}
     if mode == "discovery_only":
         return {"ok": True, "mode": mode, "discovered": len(candidates), **results}
 
-    with sync_playwright() as p:
-        ctx = launch_context(p, sess, headless=False)
-        page = ctx.new_page()
-        try:
-            for job in candidates:
-                if applied_today + results["applied"] >= target:
-                    break
-                url = job.get("url", "")
-                if not url:
-                    continue
-                try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=25000)
-                    page.wait_for_timeout(2000)
-                    jd_el = page.locator(".styles_JDC__dang-inner-html__h0K4t, .job-desc, section.job-desc").first
-                    full_jd = jd_el.inner_text() if jd_el.count() > 0 else job.get("snippet", "")
-                    scored = score_job_0_100(job["title"], full_jd, prof)
-                    if not scored["eligible"] or scored["score"] < threshold:
-                        results["skipped_low_match"] += 1
+    with _session_lock(sess):
+        with sync_playwright() as p:
+            ctx = launch_context(p, sess, headless=False)
+            page = ctx.new_page()
+            try:
+                for job in candidates:
+                    if applied_today + results["applied"] >= target:
+                        break
+                    ck = _norm_company(job.get("company", ""))
+                    if ck and ck in global_companies:
+                        results["skipped_company_dup"] += 1
                         continue
-
-                    if mode == "assisted":
-                        apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "queued_for_approval"})
-                        results["queued"] += 1
+                    url = job.get("url", "")
+                    if not url:
                         continue
+                    try:
+                        page.goto(url, wait_until="domcontentloaded", timeout=25000)
+                        page.wait_for_timeout(2000)
+                        jd_el = page.locator(".styles_JDC__dang-inner-html__h0K4t, .job-desc, section.job-desc").first
+                        full_jd = jd_el.inner_text() if jd_el.count() > 0 else job.get("snippet", "")
+                        scored = score_job_0_100(job["title"], full_jd, prof)
+                        if not scored["eligible"] or scored["score"] < threshold:
+                            results["skipped_low_match"] += 1
+                            continue
 
-                    ext_btn = page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
-                    if ext_btn.count() > 0:
-                        apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "external_apply"})
-                        results["external"] += 1
+                        if mode == "assisted":
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "queued_for_approval"})
+                            results["queued"] += 1
+                            continue
+
+                        ext_btn = page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
+                        if ext_btn.count() > 0:
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "external_apply"})
+                            results["external"] += 1
+                            continue
+
+                        app_btn = page.locator("#apply-button, button.apply-button, button:has-text('Apply')").first
+                        if app_btn.count() > 0 and app_btn.is_enabled():
+                            app_btn.click(timeout=5000)
+                            page.wait_for_timeout(2200)
+                            body_low = page.inner_text("body").lower()
+                            if "applied" in body_low or "successfully" in body_low or _answer_naukri_chatbot(page, prof, pdir):
+                                apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
+                                results["applied"] += 1
+                                if ck:
+                                    global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
+                                    _record_global_company(job["company"], profile_id, job["title"], url)
+                            else:
+                                apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review"})
+                                results["manual_review"] += 1
+                    except Exception:
                         continue
-
-                    app_btn = page.locator("#apply-button, button.apply-button, button:has-text('Apply')").first
-                    if app_btn.count() > 0 and app_btn.is_enabled():
-                        app_btn.click()
-                        page.wait_for_timeout(2200)
-                        body_low = page.inner_text("body").lower()
-                        if "applied" in body_low or "successfully" in body_low:
-                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
-                            results["applied"] += 1
-                        elif _answer_naukri_chatbot(page, prof, pdir):
-                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
-                            results["applied"] += 1
-                        else:
-                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review"})
-                            results["manual_review"] += 1
-                except Exception:
-                    continue
-        finally:
-            ctx.close()
+            finally:
+                ctx.close()
 
     apps_path.write_text(json.dumps(apps[-500:], indent=2), encoding="utf-8")
-    return {"ok": True, "mode": mode, "target": target, **results}
+    return {"ok": True, "profile_id": profile_id, "mode": mode, "target": target, **results}
+
+
+def run_all_profiles_auto_apply(per_profile_target: int = 30) -> dict:
+    """Run 30/day per active connected profile (60/day total) with global zero-company-overlap."""
+    summary = []
+    total_applied = 0
+    for prof in load_naukri_profiles():
+        if not prof.get("active") or not prof.get("connected"):
+            continue
+        res = run_naukri360_auto_apply(prof["id"], max_apply=int(prof.get("daily_target") or per_profile_target))
+        total_applied += int(res.get("applied") or 0)
+        summary.append(res)
+    return {"ok": True, "total_applied": total_applied, "profiles": summary}

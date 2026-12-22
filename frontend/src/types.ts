@@ -154,6 +154,10 @@ export interface StatusData {
     total_logged: number;
     recent_apps: any[];
   }>;
+  naukri360_resumes_by_profile?: Record<string, {
+    dated: Array<{ filename: string; rel_path: string; size_kb: number; updated_at: string }>;
+    tailored: Array<{ filename: string; rel_path: string; size_kb: number; updated_at: string }>;
+  }>;
   profile: {
     headline?: string;
     target_roles?: string[];

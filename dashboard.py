@@ -21,9 +21,11 @@ from optimizer.naukri360 import (
     fetch_naukri_performance_telemetry,
     get_profile_storage_dir,
     get_profile_telemetry_summary,
+    list_profile_resumes,
     load_naukri_profiles,
     refresh_profile_resume_only,
     run_3day_overhaul_check,
+    run_all_profiles_auto_apply,
     run_naukri360_auto_apply,
     save_naukri_profiles,
     score_job_0_100,
@@ -237,6 +239,13 @@ def scheduler_loop():
                         else:
                             run_subprocess(cmd, label)
                         break
+
+                # Daily 09:00 IST Naukri 360 60/day (30+30) auto-apply with zero company overlap
+                if hhmm >= "09:00":
+                    n360_key = f"{today_str} naukri360_60day"
+                    if n360_key not in completed:
+                        _mark_slot_completed(n360_key)
+                        threading.Thread(target=run_all_profiles_auto_apply, kwargs={"per_profile_target": 30}, daemon=True).start()
 
                 # Daily 08:45 AM resume freshness refresh + Periodic 3-day Naukri 360 overhaul check
                 if hhmm >= "08:45":
@@ -2401,7 +2410,29 @@ class Handler(BaseHTTPRequestHandler):
                 p["id"]: get_profile_telemetry_summary(p["id"])
                 for p in snapshot["naukri360_profiles"]
             }
+            snapshot["naukri360_resumes_by_profile"] = {
+                p["id"]: list_profile_resumes(p["id"])
+                for p in snapshot["naukri360_profiles"]
+            }
             self._send_json(snapshot)
+            return
+
+        if path == "/api/naukri360/resumes/download":
+            from urllib.parse import parse_qs
+            qs = parse_qs(urlparse(self.path).query)
+            rel_p = (qs.get("rel") or [""])[0]
+            base_dir = (DATA_DIR / "profiles").resolve()
+            fpath = (base_dir / rel_p).resolve()
+            if not str(fpath).startswith(str(base_dir)) or not fpath.is_file():
+                self._send_json({"ok": False, "error": "Resume not found"}, 404)
+                return
+            data = fpath.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Disposition", f'inline; filename="{fpath.name}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
             return
 
         if path == "/api/freelance/telegram/dialogs":
@@ -2914,11 +2945,33 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             payload = json.loads(raw)
-            res = run_naukri360_auto_apply(
-                payload.get("profile_id", "default"),
-                max_apply=payload.get("max_apply"),
-            )
-            self._send_json(res)
+            try:
+                res = run_naukri360_auto_apply(
+                    payload.get("profile_id", "default"),
+                    max_apply=payload.get("max_apply"),
+                )
+                self._send_json(res)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 500)
+            return
+
+        if path == "/api/naukri360/auto-apply-all":
+            try:
+                res = run_all_profiles_auto_apply(per_profile_target=30)
+                self._send_json(res)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 500)
+            return
+
+        if path == "/api/naukri360/telemetry-all":
+            try:
+                out = []
+                for p in load_naukri_profiles():
+                    if p.get("active") and p.get("connected"):
+                        out.append({"profile_id": p["id"], **fetch_naukri_performance_telemetry(p["id"])})
+                self._send_json({"ok": True, "results": out})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 500)
             return
 
         if path == "/api/naukri360/refresh-resume":

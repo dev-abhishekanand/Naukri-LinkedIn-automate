@@ -94,8 +94,22 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
   const runAutoApply = () =>
     callJson('/api/naukri360/auto-apply', { profile_id: selectedPid }, 'apply', (r) =>
       r.ok
-        ? `Auto-Apply finished (${r.mode}): Applied ${r.applied}, External ${r.external}, Queued ${r.queued}, Manual ${r.manual_review}, Low-Match Skipped ${r.skipped_low_match}.`
+        ? `Auto-Apply finished (${r.mode}): Applied ${r.applied}, External ${r.external}, Queued ${r.queued}, Manual ${r.manual_review}, Low-Match Skipped ${r.skipped_low_match}, Company-Dup Skipped ${r.skipped_company_dup ?? 0}.`
         : `Auto-Apply failed: ${r.error || 'Unknown'}`
+    );
+
+  const runAutoApplyAll = () =>
+    callJson('/api/naukri360/auto-apply-all', {}, 'apply_all', (r) =>
+      r.ok
+        ? `60/Day Multi-Profile Apply complete: Total Applied ${r.total_applied} across ${(r.profiles || []).length} connected profiles (0 duplicate companies).`
+        : `60/Day Apply failed: ${r.error || 'Unknown'}`
+    );
+
+  const runTelemetryAll = () =>
+    callJson('/api/naukri360/telemetry-all', {}, 'telemetry_all', (r) =>
+      r.ok
+        ? `Live Telemetry refreshed for ${(r.results || []).length} connected profiles.`
+        : `Telemetry All failed: ${r.error || 'Unknown'}`
     );
 
   const tailorJobPdf = (job: any) =>
@@ -428,8 +442,57 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
               >
                 {busyAction === 'apply' ? 'Auto-Applying...' : 'Run 30/Day Auto-Apply'}
               </button>
+              <button
+                disabled={!!busyAction}
+                onClick={runAutoApplyAll}
+                className="h-9 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold disabled:opacity-50"
+              >
+                {busyAction === 'apply_all' ? 'Running 60/Day...' : 'Run 60/Day (All Profiles)'}
+              </button>
             </div>
           </div>
+
+          {(() => {
+            const pRes = status?.naukri360_resumes_by_profile?.[selectedPid];
+            const dated = pRes?.dated || [];
+            const tailored = pRes?.tailored || [];
+            return (
+              <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="font-semibold text-sm text-white">Generated &amp; Updated Resumes ({selectedPid})</div>
+                  <button
+                    disabled={!!busyAction}
+                    onClick={runTelemetryAll}
+                    className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-200 font-medium"
+                  >
+                    {busyAction === 'telemetry_all' ? 'Refreshing All...' : 'Refresh All Profiles Telemetry'}
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <div className="text-slate-400 mb-1">Daily Dated Resumes (Uploaded to Naukri)</div>
+                    {dated.length === 0 && <div className="text-slate-500">No dated resume generated yet — click Refresh Resume Timestamp.</div>}
+                    {dated.map((f) => (
+                      <div key={f.rel_path} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-2.5 py-1.5 mb-1">
+                        <span className="truncate text-slate-200">{f.filename} <span className="text-slate-500">({f.size_kb} KB)</span></span>
+                        <a href={`/api/naukri360/resumes/download?rel=${encodeURIComponent(f.rel_path)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline ml-2 shrink-0">Download ↗</a>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="text-slate-400 mb-1">JD-Tailored Resumes (From Scraped Jobs)</div>
+                    {tailored.length === 0 && <div className="text-slate-500">Click Tailor PDF on any discovered job below to generate.</div>}
+                    {tailored.map((f) => (
+                      <div key={f.rel_path} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-2.5 py-1.5 mb-1">
+                        <span className="truncate text-slate-200">{f.filename} <span className="text-slate-500">({f.size_kb} KB)</span></span>
+                        <a href={`/api/naukri360/resumes/download?rel=${encodeURIComponent(f.rel_path)}`} target="_blank" rel="noreferrer" className="text-purple-400 hover:underline ml-2 shrink-0">Download ↗</a>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="space-y-2">
             {(discovery.jobs || []).map((j: any, i: number) => (
