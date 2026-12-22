@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { JobItem, NavPage, PORTAL_META, PortalKey, StatusData, TrackerRow } from '../types';
+import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
 interface OverviewPageProps {
   status: StatusData | null;
@@ -33,6 +34,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   getPortalData,
   logsEndRef,
 }) => {
+  const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('overview');
   const [logsOpen, setLogsOpen] = useState(false);
 
   return (
@@ -45,6 +47,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
           <a
             href="/api/backup"
             className="h-9 px-3.5 inline-flex items-center rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
@@ -125,30 +128,38 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
-      {(status?.daily_focus?.length ?? 0) > 0 && (
+      {(status?.daily_focus?.length ?? 0) > 0 && !isHidden('roi_moves') && (
         <div className="bg-slate-900/70 border border-indigo-500/30 rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-indigo-200">Today&apos;s Top 5 High-ROI Moves</h2>
-            <span className="text-[11px] text-slate-400">Highest-leverage human actions right now</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">Highest-leverage human actions right now</span>
+              <DeleteBtn onClick={() => hide('roi_moves')} title="Hide Top 5 ROI Moves" />
+            </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
-            {status?.daily_focus?.map((mv, idx) => (
-              <button
+            {status?.daily_focus?.map((mv, idx) => !isHidden(`roi_${idx}`) && (
+              <div
                 key={idx}
-                onClick={() => onNavigate(mv.page)}
-                className="text-left bg-slate-950/90 hover:bg-slate-900 border border-white/10 rounded-xl p-3 space-y-1 transition"
+                className="bg-slate-950/90 hover:bg-slate-900 border border-white/10 rounded-xl p-3 space-y-1 transition flex items-start justify-between gap-2"
               >
-                <div className="text-[10px] font-semibold text-indigo-400 uppercase">{mv.type}</div>
-                <div className="font-medium text-white truncate">{mv.title}</div>
-                <div className="text-[11px] text-slate-400 truncate">{mv.subtitle}</div>
-              </button>
+                <button
+                  onClick={() => onNavigate(mv.page)}
+                  className="text-left min-w-0 flex-1 space-y-1"
+                >
+                  <div className="text-[10px] font-semibold text-indigo-400 uppercase">{mv.type}</div>
+                  <div className="font-medium text-white truncate">{mv.title}</div>
+                  <div className="text-[11px] text-slate-400 truncate">{mv.subtitle}</div>
+                </button>
+                <DeleteBtn onClick={() => hide(`roi_${idx}`)} title="Hide move" />
+              </div>
             ))}
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {(['naukri', 'linkedin', 'instahyre', 'hirist'] as PortalKey[]).map((p) => {
+        {(['naukri', 'linkedin', 'instahyre', 'hirist'] as PortalKey[]).filter((p) => !isHidden(`portal_${p}`)).map((p) => {
           const d = getPortalData(p);
           const connected = status?.sessions?.[p];
           return (
@@ -157,17 +168,20 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               className="bg-slate-900/70 border border-white/10 rounded-xl p-4 flex flex-col justify-between gap-4"
             >
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className={`font-semibold ${PORTAL_META[p].accent}`}>{PORTAL_META[p].name}</span>
-                  <span
-                    className={`text-[11px] px-2 py-0.5 rounded-full border ${
-                      connected
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                        : 'bg-slate-800 text-slate-400 border-white/10'
-                    }`}
-                  >
-                    {connected ? 'Connected' : 'Login needed'}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full border ${
+                        connected
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-slate-800 text-slate-400 border-white/10'
+                      }`}
+                    >
+                      {connected ? 'Connected' : 'Login needed'}
+                    </span>
+                    <DeleteBtn onClick={() => hide(`portal_${p}`)} title={`Hide ${PORTAL_META[p].name} card`} />
+                  </div>
                 </div>
                 <div className="text-xs text-slate-400 flex justify-between">
                   <span>Applied today: <strong className="text-slate-200">{d.appliedToday}/25</strong></span>

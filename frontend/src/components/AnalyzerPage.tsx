@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { NavPage, PortalKey, StatusData } from '../types';
+import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
 interface AnalyzerPageProps {
   status: StatusData | null;
@@ -19,6 +20,7 @@ export const AnalyzerPage: React.FC<AnalyzerPageProps> = ({
   copyText,
 }) => {
   const sa = status?.system_analyzer;
+  const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('analyzer');
   const prof = status?.profile || {};
   const [np, setNp] = useState(prof.notice_period || '15 days (Serving / Negotiable)');
   const [currCtc, setCurrCtc] = useState(String(prof.current_ctc || '10'));
@@ -70,17 +72,23 @@ export const AnalyzerPage: React.FC<AnalyzerPageProps> = ({
             Audits every portal&apos;s auto-apply yield, detects selector/session breakages, and equips Indian HR screening.
           </p>
         </div>
-        <div className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-right">
-          <div className="text-[10px] uppercase tracking-wider text-slate-400">Readiness Score</div>
-          <div className={`text-2xl font-bold ${(sa?.readiness_score ?? 0) >= 80 ? 'text-emerald-400' : (sa?.readiness_score ?? 0) >= 60 ? 'text-amber-400' : 'text-rose-400'}`}>
-            {sa?.readiness_score ?? 0} / 100
+        <div className="flex items-center gap-2">
+          <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
+          <div className="bg-slate-900 border border-white/10 rounded-xl px-4 py-2 text-right">
+            <div className="text-[10px] uppercase tracking-wider text-slate-400">Readiness Score</div>
+            <div className={`text-2xl font-bold ${(sa?.readiness_score ?? 0) >= 80 ? 'text-emerald-400' : (sa?.readiness_score ?? 0) >= 60 ? 'text-amber-400' : 'text-rose-400'}`}>
+              {sa?.readiness_score ?? 0} / 100
+            </div>
           </div>
         </div>
       </div>
 
-      {(sa?.alerts?.length ?? 0) > 0 && (
+      {(sa?.alerts?.length ?? 0) > 0 && !isHidden('alerts_card') && (
         <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-4 space-y-2 text-xs">
-          <div className="font-semibold text-amber-300">Active Diagnostics & Alerts ({sa?.alerts.length})</div>
+          <div className="flex items-center justify-between">
+            <div className="font-semibold text-amber-300">Active Diagnostics & Alerts ({sa?.alerts.length})</div>
+            <DeleteBtn onClick={() => hide('alerts_card')} title="Hide Alerts card" />
+          </div>
           <div className="space-y-1.5">
             {sa?.alerts.map((al, idx) => (
               <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-white/5 rounded-lg px-3 py-2">
@@ -149,27 +157,39 @@ export const AnalyzerPage: React.FC<AnalyzerPageProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+        {!isHidden('feature_audit') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2.5">
-          <div className="font-semibold text-slate-200">Feature-by-Feature Health Audit</div>
+          <div className="flex items-center justify-between">
+            <div className="font-semibold text-slate-200">Feature-by-Feature Health Audit</div>
+            <DeleteBtn onClick={() => hide('feature_audit')} title="Hide Feature Audit card" />
+          </div>
           <div className="space-y-2">
-            {(sa?.feature_audits || []).map((f, i) => (
-              <div key={i} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-3 py-2">
+            {(sa?.feature_audits || []).map((f, i) => !isHidden(`feat_${i}`) && (
+              <div key={i} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-3 py-2 gap-2">
                 <span className="text-slate-200 font-medium">{f.feature}</span>
-                <span className={f.ok ? 'text-emerald-400' : 'text-amber-300'}>{f.detail}</span>
+                <div className="flex items-center gap-2">
+                  <span className={f.ok ? 'text-emerald-400' : 'text-amber-300'}>{f.detail}</span>
+                  <DeleteBtn onClick={() => hide(`feat_${i}`)} title="Hide row" />
+                </div>
               </div>
             ))}
           </div>
         </div>
+        )}
 
+        {!isHidden('hr_screening') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div>
               <div className="font-semibold text-slate-200">Indian HR Call & WhatsApp Screening Card</div>
               <div className="text-[11px] text-slate-400">1-click copyable CTC/Notice Period pitch + HR call logger.</div>
             </div>
-            <button onClick={() => copyText('HR Pitch', hrPitch)} className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">
-              Copy Pitch
-            </button>
+            <div className="flex items-center gap-2">
+              <button onClick={() => copyText('HR Pitch', hrPitch)} className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">
+                Copy Pitch
+              </button>
+              <DeleteBtn onClick={() => hide('hr_screening')} title="Hide HR Screening Card" />
+            </div>
           </div>
           <div className="grid grid-cols-3 gap-2">
             <input value={np} onChange={(e) => setNp(e.target.value)} placeholder="Notice Period" className="bg-slate-950 border border-white/10 rounded-lg p-2" />
@@ -184,6 +204,7 @@ export const AnalyzerPage: React.FC<AnalyzerPageProps> = ({
           </form>
           {logMsg && <div className="text-emerald-400">{logMsg}</div>}
         </div>
+        )}
       </div>
     </div>
   );

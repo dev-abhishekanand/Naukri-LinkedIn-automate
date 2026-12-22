@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { StatusData } from '../types';
+import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
 interface Naukri360PageProps {
   status: StatusData | null;
@@ -8,6 +9,7 @@ interface Naukri360PageProps {
 }
 
 export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh }) => {
+  const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('naukri360');
   const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles'>('audit');
   const [selectedPid, setSelectedPid] = useState('default');
   const [busyAction, setBusyAction] = useState<string>('');
@@ -190,6 +192,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
           <select
             value={selectedPid}
             onChange={(e) => setSelectedPid(e.target.value)}
@@ -220,14 +223,23 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
 
       {/* Live Telemetry & Score Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        {!isHidden('kpi_score') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Internal Profile Score</div>
+          <div className="flex items-center justify-between text-slate-400">
+            <span>Internal Profile Score</span>
+            <DeleteBtn onClick={() => hide('kpi_score')} />
+          </div>
           <div className="text-xl font-bold mt-0.5">
             <span className="text-amber-400">{report?.score_before ?? 0}</span> → <span className="text-emerald-400">{report?.score_after ?? 0}/100</span>
           </div>
         </div>
+        )}
+        {!isHidden('kpi_sa') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Search Appearances</div>
+          <div className="flex items-center justify-between text-slate-400">
+            <span>Search Appearances</span>
+            <DeleteBtn onClick={() => hide('kpi_sa')} />
+          </div>
           <div className="text-xl font-bold text-sky-400 mt-0.5">
             {latestPerf?.search_appearances ?? '—'}
             {saDelta !== null && (
@@ -237,8 +249,13 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
             )}
           </div>
         </div>
+        )}
+        {!isHidden('kpi_ra') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Recruiter Actions</div>
+          <div className="flex items-center justify-between text-slate-400">
+            <span>Recruiter Actions</span>
+            <DeleteBtn onClick={() => hide('kpi_ra')} />
+          </div>
           <div className="text-xl font-bold text-indigo-300 mt-0.5">
             {latestPerf?.recruiter_actions ?? '—'}
             {raDelta !== null && (
@@ -248,15 +265,25 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
             )}
           </div>
         </div>
+        )}
+        {!isHidden('kpi_match') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">7-Day Apply Match (Target 100%)</div>
+          <div className="flex items-center justify-between text-slate-400">
+            <span>7-Day Apply Match (Target 100%)</span>
+            <DeleteBtn onClick={() => hide('kpi_match')} />
+          </div>
           <div className="text-xl font-bold text-amber-300 mt-0.5">
             {latestPerf ? `${latestPerf.apply_match_7d_pct}%` : '—'}
             {latestPerf && <span className="text-[11px] text-slate-400 font-normal ml-1.5">({latestPerf.matched_applies_7d}/{latestPerf.total_applies_7d})</span>}
           </div>
         </div>
+        )}
+        {!isHidden('kpi_applied') && (
         <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3.5">
-          <div className="text-slate-400">Today Applied ({selectedPid})</div>
+          <div className="flex items-center justify-between text-slate-400">
+            <span>Today Applied ({selectedPid})</span>
+            <DeleteBtn onClick={() => hide('kpi_applied')} />
+          </div>
           <div className="text-xl font-bold text-emerald-300 mt-0.5">
             {telemetry?.today_applied ?? 0} / {profiles.find((p) => p.id === selectedPid)?.daily_target ?? 30}
             <span className="text-[11px] text-slate-400 font-normal ml-2">
@@ -264,6 +291,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
             </span>
           </div>
         </div>
+        )}
       </div>
 
       {actionMsg && (

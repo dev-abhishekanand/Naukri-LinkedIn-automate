@@ -1,5 +1,6 @@
 import React from 'react';
 import { JobItem, PORTAL_META, PortalKey, StatusData, TrackerRow, WorkspaceTab } from '../types';
+import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
 interface PortalWorkspaceProps {
   portal: PortalKey;
@@ -54,7 +55,9 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
   submitAnswer,
   portalData: d,
   logsEndRef,
-}) => (
+}) => {
+  const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards(`ws_${p}`);
+  return (
   <>
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div>
@@ -274,6 +277,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                     >
                       Done
                     </button>
+                    <DeleteBtn onClick={() => removeManual(p, job.url)} title="Delete job" />
                   </div>
                 </div>
               ))
@@ -330,6 +334,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                     >
                       Done
                     </button>
+                    <DeleteBtn onClick={() => post('/api/naukri/external-jobs/remove', { url: job.url })} title="Delete external job" />
                   </div>
                 </div>
               ))
@@ -381,18 +386,24 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                   <th className="py-2 pr-4">Auto-Applied</th>
                   <th className="py-2 pr-4">Manual Applied</th>
                   <th className="py-2 pr-4">Manual Queued</th>
-                  <th className="py-2">Total Applied</th>
+                  <th className="py-2 pr-4">Total Applied</th>
+                  <th className="py-2 text-right">
+                    <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {d.tracker.length ? (
-                  d.tracker.map((row) => (
+                  d.tracker.filter((row) => !isHidden(`tracker_${row.date}`)).map((row) => (
                     <tr key={row.date}>
                       <td className="py-2.5 pr-4 font-medium">{row.date}</td>
                       <td className="py-2.5 pr-4 text-emerald-400 font-semibold">{row.auto_applied}</td>
                       <td className="py-2.5 pr-4 text-sky-400 font-semibold">{row.manual_applied}</td>
                       <td className="py-2.5 pr-4 text-amber-400">{row.manual_queued}</td>
                       <td className="py-2.5 font-bold text-indigo-400">{row.auto_applied + row.manual_applied}</td>
+                      <td className="py-2.5 text-right">
+                        <DeleteBtn onClick={() => hide(`tracker_${row.date}`)} title="Hide tracker row" />
+                      </td>
                     </tr>
                   ))
                 ) : (
@@ -431,9 +442,10 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
             </button>
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {status?.naukri_inbox?.length ? (
-                status.naukri_inbox.map((m, i) => (
-                  <div key={i} className="p-2.5 rounded-lg bg-slate-950 border border-white/5 text-xs">
-                    {m.summary}
+                status.naukri_inbox.map((m, i) => !isHidden(`inbox_${i}`) && (
+                  <div key={i} className="p-2.5 rounded-lg bg-slate-950 border border-white/5 text-xs flex items-center justify-between gap-2">
+                    <span className="min-w-0">{m.summary}</span>
+                    <DeleteBtn onClick={() => hide(`inbox_${i}`)} title="Hide inbox message" />
                   </div>
                 ))
               ) : (
@@ -445,4 +457,5 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
       </div>
     </div>
   </>
-);
+  );
+};
