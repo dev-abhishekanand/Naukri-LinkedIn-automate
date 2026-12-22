@@ -113,6 +113,25 @@ export interface StatusData {
   freelance_portfolio?: FreelancePortfolio;
   freelance_remote_jobs?: FreelanceRemoteJob[];
   telegram_ready?: boolean;
+  naukri360_profiles?: Array<{
+    id: string;
+    name: string;
+    active: boolean;
+    session_name: string;
+    daily_target: number;
+    match_threshold: number;
+    apply_mode: string;
+  }>;
+  naukri360_report?: {
+    score_before: number;
+    score_after: number;
+    score_disclaimer: string;
+    recommended_jobs_available: number;
+    inventory: Array<{ section: string; status: string; current: string; recommended: string; priority: string; needs_confirmation: string }>;
+    research_blueprint: Array<{ area: string; guidance: string; implementation: string; evidence: string }>;
+    recruiter_simulation: { disclaimer: string; avg_before_pct: number; avg_after_pct: number; before: Array<{ query: string; coverage_pct: number }>; after: Array<{ query: string; coverage_pct: number }> };
+  };
+  naukri360_discovery?: { funnel: any; jobs: any[] };
   profile: {
     headline?: string;
     target_roles?: string[];
@@ -134,7 +153,7 @@ export interface StatusData {
   };
 }
 
-export type NavPage = 'overview' | 'analyzer' | 'interviews' | 'pipeline' | 'freelance' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+export type NavPage = 'overview' | 'analyzer' | 'naukri360' | 'interviews' | 'pipeline' | 'freelance' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
 
 export interface FreelanceLead {
   id: string;

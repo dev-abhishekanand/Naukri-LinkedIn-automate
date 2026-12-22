@@ -63,6 +63,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-[11px] opacity-85">{status?.system_analyzer?.readiness_score ?? 0}%</span>
           </button>
 
+          <button
+            onClick={() => setPage('naukri360')}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
+              page === 'naukri360' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <span>Naukri 360</span>
+            <span className="text-[11px] opacity-85">{status?.naukri360_report?.score_before ?? 0}→{status?.naukri360_report?.score_after ?? 94}</span>
+          </button>
+
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
             Track &amp; Prep
           </div>

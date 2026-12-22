@@ -6,6 +6,7 @@ import { PortalWorkspace } from './components/PortalWorkspace';
 import { JobPitchPage } from './components/JobPitchPage';
 import { InterviewsPage } from './components/InterviewsPage';
 import { AnalyzerPage } from './components/AnalyzerPage';
+import { Naukri360Page } from './components/Naukri360Page';
 import { PipelinePage } from './components/PipelinePage';
 import { FreelancePage } from './components/FreelancePage';
 import { ProfilePage } from './components/ProfilePage';
@@ -270,6 +271,14 @@ export default function App() {
             runPortalApply={runPortalApply}
             post={post}
             copyText={copyText}
+          />
+        )}
+
+        {page === 'naukri360' && (
+          <Naukri360Page
+            status={status}
+            onRefresh={fetchStatus}
+            post={post}
           />
         )}
 

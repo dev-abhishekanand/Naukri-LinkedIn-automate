@@ -11,6 +11,17 @@ from urllib.parse import urlparse
 
 import yaml
 
+from optimizer.naukri360 import (
+    add_naukri_profile,
+    build_profile_audit_report,
+    discover_naukri_jobs_for_profile,
+    get_profile_storage_dir,
+    load_naukri_profiles,
+    save_naukri_profiles,
+    score_job_0_100,
+    tailor_resume_for_job,
+)
+
 ROOT_DIR = Path(__file__).resolve().parent
 DATA_DIR = ROOT_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -2341,6 +2352,10 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["freelance_remote_jobs"] = load_json_list(FREELANCE_REMOTE_PATH)
             snapshot["telegram_ready"] = bool(_get_env_or_profile("tg_api_id", "TG_API_ID") and _get_env_or_profile("tg_api_hash", "TG_API_HASH"))
             snapshot["telegram_connected"] = (SESSIONS_DIR / "telegram.session").exists()
+            snapshot["naukri360_profiles"] = load_naukri_profiles()
+            snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"])
+            disc_file = get_profile_storage_dir("default") / "discovered_jobs.json"
+            snapshot["naukri360_discovery"] = json.loads(disc_file.read_text(encoding="utf-8")) if disc_file.exists() else {"funnel": {}, "jobs": []}
             self._send_json(snapshot)
             return
 
@@ -2759,6 +2774,61 @@ class Handler(BaseHTTPRequestHandler):
             items = remove_manual_job(payload.get("url", ""), NAUKRI_EXTERNAL_PATH)
             bump_manual_applied()
             self._send_json({"ok": True, "naukri_external_jobs": items})
+            return
+
+        if path == "/api/naukri360/profiles/add":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            items = add_naukri_profile(payload)
+            self._send_json({"ok": True, "naukri360_profiles": items})
+            return
+
+        if path == "/api/naukri360/profiles/update":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            pid = payload.get("id", "")
+            items = load_naukri_profiles()
+            for p in items:
+                if p.get("id") == pid:
+                    for k in ("active", "daily_target", "match_threshold", "apply_mode", "name"):
+                        if k in payload:
+                            p[k] = payload[k]
+                    break
+            save_naukri_profiles(items)
+            self._send_json({"ok": True, "naukri360_profiles": items})
+            return
+
+        if path == "/api/naukri360/profiles/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            pid = payload.get("id", "")
+            items = [p for p in load_naukri_profiles() if p.get("id") != pid or p.get("id") == "default"]
+            save_naukri_profiles(items)
+            self._send_json({"ok": True, "naukri360_profiles": items})
+            return
+
+        if path == "/api/naukri360/tailor-resume":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = tailor_resume_for_job(
+                payload.get("profile_id", "default"),
+                payload.get("job_title", "React Developer"),
+                payload.get("company", "Company"),
+                payload.get("jd_text", ""),
+            )
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/discover":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = discover_naukri_jobs_for_profile(payload.get("profile_id", "default"))
+            self._send_json(res)
             return
 
         if path == "/api/resumes/upload":
