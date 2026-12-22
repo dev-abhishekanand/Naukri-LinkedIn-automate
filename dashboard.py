@@ -240,12 +240,19 @@ def scheduler_loop():
                             run_subprocess(cmd, label)
                         break
 
-                # Daily 09:00 IST Naukri 360 60/day (30+30) auto-apply with zero company overlap
+                # Daily 09:00 IST Naukri 360 60/day (30+30) auto-apply + independent LinkedIn 25/day Easy Apply
                 if hhmm >= "09:00":
                     n360_key = f"{today_str} naukri360_60day"
                     if n360_key not in completed:
                         _mark_slot_completed(n360_key)
                         threading.Thread(target=run_all_profiles_auto_apply, kwargs={"per_profile_target": 30}, daemon=True).start()
+                    li_key = f"{today_str} linkedin_25day"
+                    if li_key not in completed:
+                        _mark_slot_completed(li_key)
+                        run_subprocess(
+                            [sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin", "--max-apply", "25", "--job-age", "2", "--time-limit", "0"],
+                            "Scheduled LinkedIn 25/Day Easy Apply",
+                        )
 
                 # Daily 08:45 AM resume freshness refresh + Periodic 3-day Naukri 360 overhaul check
                 if hhmm >= "08:45":
@@ -3015,6 +3022,50 @@ class Handler(BaseHTTPRequestHandler):
                 payload.get("jd_text", ""),
             )
             self._send_json(res)
+            return
+
+        if path == "/api/naukri360/resumes/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            rel_p = payload.get("rel_path", "")
+            base_dir = (DATA_DIR / "profiles").resolve()
+            fpath = (base_dir / rel_p).resolve()
+            if str(fpath).startswith(str(base_dir)) and fpath.is_file():
+                fpath.unlink()
+            self._send_json({"ok": True})
+            return
+
+        if path == "/api/naukri360/discover/remove":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            pid = payload.get("profile_id", "default")
+            target_url = payload.get("url", "")
+            disc_file = get_profile_storage_dir(pid) / "discovered_jobs.json"
+            if disc_file.exists():
+                disc_data = json.loads(disc_file.read_text(encoding="utf-8"))
+                disc_data["jobs"] = [j for j in (disc_data.get("jobs") or []) if j.get("url") != target_url]
+                disc_file.write_text(json.dumps(disc_data, indent=2), encoding="utf-8")
+            self._send_json({"ok": True})
+            return
+
+        if path == "/api/applied-jobs/remove":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            portal_k = payload.get("portal", "naukri")
+            target_url = payload.get("url", "")
+            pmap = {
+                "naukri": APPLIED_JOBS_PATH,
+                "linkedin": LI_APPLIED_PATH,
+                "instahyre": INSTAHYRE_APPLIED_PATH,
+                "hirist": HIRIST_APPLIED_PATH,
+            }
+            ap = pmap.get(portal_k, APPLIED_JOBS_PATH)
+            items = [x for x in load_json_list(ap) if x.get("url") != target_url]
+            ap.write_text(json.dumps(items, indent=2), encoding="utf-8")
+            self._send_json({"ok": True})
             return
 
         if path == "/api/naukri360/discover":

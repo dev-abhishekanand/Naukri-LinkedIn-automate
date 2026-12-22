@@ -185,7 +185,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
     <div className="bg-slate-900/70 border border-white/10 rounded-xl overflow-hidden">
       <div className="flex flex-wrap border-b border-white/10 bg-slate-950/50 px-3 pt-2 gap-1 text-xs">
         {[
-          { id: 'manual', label: `Manual Apply (${d.manual.length})` },
+          { id: 'manual', label: p === 'linkedin' ? `Apply Yourself (${d.manual.length})` : `Manual Apply (${d.manual.length})` },
           ...(p === 'naukri' ? [{ id: 'external', label: `External Apply (${status?.naukri_external_jobs?.length ?? 0})` }] : []),
           { id: 'applied', label: `Applied Log (${d.applied.length})` },
           { id: 'tracker', label: 'Daily Tracker' },
@@ -278,7 +278,9 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                 </div>
               ))
             ) : (
-              <div className="text-xs text-slate-500 py-8 text-center">No jobs in Manual Apply queue.</div>
+              <div className="text-xs text-slate-500 py-8 text-center">
+                {p === 'linkedin' ? 'No jobs in Apply Yourself queue.' : 'No jobs in Manual Apply queue.'}
+              </div>
             )}
           </div>
         )}
@@ -341,18 +343,27 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
           <div className="space-y-2">
             {d.applied.length ? (
               d.applied.map((job, i) => (
-                <div key={i} className="p-3 rounded-lg bg-slate-950 border border-white/5">
-                  <a
-                    href={job.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-semibold text-emerald-400 hover:underline block truncate"
-                  >
-                    {job.company} — {job.title} ↗
-                  </a>
-                  <div className="text-[11px] text-slate-400">
-                    {job.score ? `${job.score}/5 ★ • ` : ''}{job.applied_at}
+                <div key={i} className="p-3 rounded-lg bg-slate-950 border border-white/5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <a
+                      href={job.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-emerald-400 hover:underline block truncate"
+                    >
+                      {job.company} — {job.title} ↗
+                    </a>
+                    <div className="text-[11px] text-slate-400">
+                      {job.score ? `${job.score}/5 ★ • ` : ''}{job.applied_at}
+                    </div>
                   </div>
+                  <button
+                    onClick={() => post('/api/applied-jobs/remove', { portal: p, url: job.url })}
+                    title="Delete entry"
+                    className="px-2 py-1 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 text-xs shrink-0"
+                  >
+                    ✕
+                  </button>
                 </div>
               ))
             ) : (

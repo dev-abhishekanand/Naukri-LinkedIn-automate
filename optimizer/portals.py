@@ -181,17 +181,20 @@ def auto_apply_linkedin(
 
     boolean_queries = [
         '("React" OR "Frontend" OR "Next.js" OR "TypeScript") NOT ("Java" OR ".NET" OR "Python" OR "Principal" OR "Staff")',
+        '("React Developer" OR "Frontend Engineer" OR "UI Engineer") NOT ("Java" OR ".NET" OR "PHP" OR "Principal" OR "Staff")',
         '("JavaScript" OR "MERN" OR "Full Stack" OR "UI Developer") NOT ("Java" OR ".NET" OR "PHP" OR "Principal" OR "Staff")',
-        '("React.js" OR "Node.js" OR "Web Developer" OR "Software Engineer") NOT ("Java" OR "Android" OR "iOS" OR "QA")',
+        '("React.js" OR "Redux" OR "Tailwind" OR "Web Developer") NOT ("Java" OR "Android" OR "iOS" OR "QA")',
+        '("Software Engineer Frontend" OR "Next.js Developer" OR "TypeScript Developer") NOT ("Java" OR "Python" OR "QA")',
     ]
     search_locs = locations_override or ["India"]
-    tpr_windows = [86400] if max_age_days <= 1 else [86400, max_age_days * 86400]
+    tpr_windows = [86400, 259200, 604800] if max_age_days <= 2 else [86400, max_age_days * 86400, 604800]
     card_sel = "[componentkey*='job'][role='button'], li[data-occludable-job-id], .job-card-container"
 
     _plog("linkedin", f"[linkedin-apply] Starting Easy Apply (24h-first freshness, target {max_apply}, locations={search_locs})...")
     with sync_playwright() as p:
         ctx = launch_context(p, "linkedin", headless=headless)
         page = ctx.new_page()
+        page.set_default_timeout(6000)
         try:
             for tpr_sec in tpr_windows:
                 if applied_count >= max_apply or time.time() >= deadline:
@@ -258,11 +261,14 @@ def auto_apply_linkedin(
                                     break
                                 try:
                                     raw_lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
-                                    lines = [
-                                        re.sub(r"\s*\(Verified job\)\s*", "", ln, flags=re.I).strip()
-                                        for ln in raw_lines
-                                        if ln.lower() not in ("promoted", "easy apply", "viewed", "actively recruiting", "be an early applicant")
-                                    ]
+                                    lines = []
+                                    for ln in raw_lines:
+                                        cleaned = re.sub(r"^Selected,\s*", "", ln, flags=re.I)
+                                        cleaned = re.sub(r"\s*\(Verified job\)\s*|\s*with verification\s*", "", cleaned, flags=re.I).strip()
+                                        if not cleaned or cleaned.lower() in ("promoted", "easy apply", "viewed", "actively recruiting", "be an early applicant"):
+                                            continue
+                                        if not lines or lines[-1].lower() != cleaned.lower():
+                                            lines.append(cleaned)
                                     title = lines[0] if lines else "LinkedIn Job"
                                     company = next((ln for ln in lines[1:] if ln.lower() != title.lower()), "Company")
 
@@ -299,30 +305,34 @@ def auto_apply_linkedin(
                                     _plog("linkedin", f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
                                     continue
 
-                                easy_btn = page.locator("button[aria-label*='Easy Apply'], button:has-text('Easy Apply'), button.jobs-apply-button").first
-                                if easy_btn.count() == 0:
+                                easy_btn = page.locator(
+                                    "button[aria-label='Easy Apply to this job'], "
+                                    "main button.jobs-apply-button, "
+                                    "main button[aria-label*='Easy Apply']:not([aria-label*='filter'])"
+                                ).first
+                                if easy_btn.count() == 0 or not easy_btn.is_visible():
                                     mark_seen(href, title, company)
                                     add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                    _plog("linkedin", f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                    _plog("linkedin", f"[linkedin-apply] Saved to Apply Yourself ({score}/5 ★): {title} ({company})")
                                     continue
 
                                 try:
-                                    easy_btn.click()
+                                    easy_btn.click(timeout=5000)
                                     page.wait_for_timeout(1200)
                                     submitted = False
-                                    for _ in range(8):
+                                    for _ in range(10):
                                         answer_linkedin_modal(page, profile)
-                                        submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
-                                        if submit_btn.count() > 0:
-                                            submit_btn.click()
+                                        submit_btn = page.locator("button[aria-label='Submit application'], button:visible:has-text('Submit application')").first
+                                        if submit_btn.count() > 0 and submit_btn.is_visible():
+                                            submit_btn.click(timeout=5000)
                                             page.wait_for_timeout(1500)
                                             submitted = True
                                             break
                                         next_btn = page.locator(
-                                            "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
+                                            "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:visible:has-text('Next'), button:visible:has-text('Review')"
                                         ).first
-                                        if next_btn.count() > 0:
-                                            next_btn.click()
+                                        if next_btn.count() > 0 and next_btn.is_visible():
+                                            next_btn.click(timeout=5000)
                                             page.wait_for_timeout(1000)
                                         else:
                                             break

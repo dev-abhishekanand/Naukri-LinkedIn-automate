@@ -88,19 +88,24 @@ def answer_naukri_questionnaire(job_page, profile: dict):
 
 def answer_linkedin_modal(page, profile: dict):
     learned = load_learned_answers()
-    exp = str(profile.get("experience_years") or "3")
+    exp = str(profile.get("experience_years") or "3.8")
     notice = str(profile.get("notice_period") or "15")
     curr_ctc = str(profile.get("current_ctc") or "10")
     exp_ctc = str(profile.get("expected_ctc") or "16")
 
-    inputs = page.locator("dialog input:visible:not([type='file']):not([type='radio']):not([type='checkbox'])").all()
+    dlg = page.locator("[role='dialog'], dialog, .jobs-easy-apply-modal").last
+    if dlg.count() == 0:
+        return
+    inputs = dlg.locator(
+        "input:visible:not([type='file']):not([type='radio']):not([type='checkbox']), textarea:visible"
+    ).all()
     for inp in inputs:
         try:
             if (inp.input_value() or "").strip():
                 continue
             inp_id = inp.get_attribute("id") or ""
-            lbl = page.locator(f"label[for='{inp_id}']").first
-            q_text = (lbl.inner_text().strip() if lbl.count() > 0 else inp.get_attribute("aria-label") or "").strip()
+            lbl = page.locator(f"label[for='{inp_id}']").first if inp_id else None
+            q_text = (lbl.inner_text().strip() if (lbl and lbl.count() > 0) else (inp.get_attribute("aria-label") or inp.get_attribute("placeholder") or "")).strip()
             q_low = q_text.lower()
 
             ans = None
@@ -127,7 +132,7 @@ def answer_linkedin_modal(page, profile: dict):
         except Exception:
             pass
 
-    for sel in page.locator("dialog select:visible").all():
+    for sel in dlg.locator("select:visible").all():
         try:
             val = sel.input_value()
             if not val or val.lower().startswith("select"):
@@ -136,7 +141,7 @@ def answer_linkedin_modal(page, profile: dict):
         except Exception:
             pass
 
-    for fs in page.locator("dialog fieldset:visible").all():
+    for fs in dlg.locator("fieldset:visible").all():
         try:
             if fs.locator("input[type='radio']:checked").count() == 0:
                 yes_lbl = fs.locator("label:has-text('Yes')").first

@@ -478,7 +478,10 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
                     {dated.map((f) => (
                       <div key={f.rel_path} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-2.5 py-1.5 mb-1">
                         <span className="truncate text-slate-200">{f.filename} <span className="text-slate-500">({f.size_kb} KB)</span></span>
-                        <a href={`/api/naukri360/resumes/download?rel=${encodeURIComponent(f.rel_path)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline ml-2 shrink-0">Download ↗</a>
+                        <div className="flex items-center gap-2 ml-2 shrink-0">
+                          <a href={`/api/naukri360/resumes/download?rel=${encodeURIComponent(f.rel_path)}`} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">Download ↗</a>
+                          <button onClick={() => callJson('/api/naukri360/resumes/delete', { rel_path: f.rel_path }, 'del_res')} title="Delete resume" className="text-slate-500 hover:text-rose-400">✕</button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -488,7 +491,10 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
                     {tailored.map((f) => (
                       <div key={f.rel_path} className="flex items-center justify-between bg-slate-950 border border-white/5 rounded-lg px-2.5 py-1.5 mb-1">
                         <span className="truncate text-slate-200">{f.filename} <span className="text-slate-500">({f.size_kb} KB)</span></span>
-                        <a href={`/api/naukri360/resumes/download?rel=${encodeURIComponent(f.rel_path)}`} target="_blank" rel="noreferrer" className="text-purple-400 hover:underline ml-2 shrink-0">Download ↗</a>
+                        <div className="flex items-center gap-2 ml-2 shrink-0">
+                          <a href={`/api/naukri360/resumes/download?rel=${encodeURIComponent(f.rel_path)}`} target="_blank" rel="noreferrer" className="text-purple-400 hover:underline">Download ↗</a>
+                          <button onClick={() => callJson('/api/naukri360/resumes/delete', { rel_path: f.rel_path }, 'del_res')} title="Delete resume" className="text-slate-500 hover:text-rose-400">✕</button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -517,6 +523,13 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
                   <a href={j.url} target="_blank" rel="noreferrer" className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
                     Apply ↗
                   </a>
+                  <button
+                    onClick={() => callJson('/api/naukri360/discover/remove', { profile_id: selectedPid, url: j.url }, 'del_disc')}
+                    title="Delete job"
+                    className="px-2 py-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10"
+                  >
+                    ✕
+                  </button>
                 </div>
               </div>
             ))}
