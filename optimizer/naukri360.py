@@ -639,7 +639,7 @@ def tailor_resume_for_job(profile_id: str, job_title: str, company: str, jd_text
     }
 
 
-def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int = 60) -> dict:
+def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int = 450) -> dict:
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
     from .storage import job_key, norm_url
@@ -655,19 +655,30 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
             ctx = launch_context(p, sess_name, headless=False)
             page = ctx.new_page()
             try:
-                # 1. Naukri Recommended Jobs (Handpicked + Preferences tabs)
+                def _scroll_to_bottom():
+                    prev_h = 0
+                    for _ in range(6):
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        page.wait_for_timeout(700)
+                        cur_h = page.evaluate("document.body.scrollHeight")
+                        if cur_h == prev_h:
+                            break
+                        prev_h = cur_h
+
+                # 1. Naukri Recommended Jobs (Handpicked, Preferences, You might like — full scroll to bottom)
                 page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(4500)
+                page.wait_for_timeout(3500)
                 for tab_name in (None, "Preferences", "You might like"):
                     if tab_name:
                         try:
                             tbtn = page.locator(f"text={tab_name}").first
                             if tbtn.count() > 0:
                                 tbtn.click()
-                                page.wait_for_timeout(2500)
+                                page.wait_for_timeout(2200)
                         except Exception:
                             continue
-                    for card in page.locator("article.jobTuple, .jobTuple").all()[:30]:
+                    _scroll_to_bottom()
+                    for card in page.locator("article.jobTuple, .jobTuple").all():
                         try:
                             t_el = card.locator(".title, a.title").first
                             title = t_el.inner_text().strip() if t_el.count() > 0 else ""
@@ -679,7 +690,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                                 jid = card.get_attribute("data-job-id") or ""
                                 if jid:
                                     href = f"https://www.naukri.com/job-listings-{jid}"
-                            snippet = card.inner_text()[:400]
+                            snippet = card.inner_text()[:450]
                             comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .subTitle").first
                             company = comp_el.inner_text().strip() if comp_el.count() > 0 else ""
                             if not company:
@@ -691,33 +702,47 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                         except Exception:
                             continue
 
-                # 2. Targeted fresh search across primary React/Frontend roles
-                for slug, q in (
+                # 2. Multi-page fresh search (pages 1..5, full scroll to bottom) across React/Frontend/TS/JS/UI
+                search_queries = (
                     ("react-developer", "react developer"),
                     ("frontend-developer", "frontend developer"),
+                    ("reactjs-developer", "reactjs developer"),
                     ("next-js-developer", "next js developer"),
-                ):
+                    ("typescript-developer", "typescript developer"),
+                    ("javascript-developer", "javascript developer"),
+                    ("ui-developer", "ui developer"),
+                    ("frontend-engineer", "frontend engineer"),
+                )
+                for slug, q in search_queries:
                     if len(raw_found) >= max_items:
                         break
-                    page.goto(
-                        f"https://www.naukri.com/{slug}-jobs?k={q.replace(' ', '%20')}&experience=4&jobAge=2",
-                        wait_until="domcontentloaded",
-                        timeout=25000,
-                    )
-                    page.wait_for_timeout(4000)
-                    for card in page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()[:20]:
-                        try:
-                            t_el = card.locator("a.title, a.jobTitle, .row1 a").first
-                            title = t_el.inner_text().strip() if t_el.count() > 0 else ""
-                            href = (t_el.get_attribute("href") or "") if t_el.count() > 0 else ""
-                            if href.startswith("/"):
-                                href = f"https://www.naukri.com{href}"
-                            comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
-                            company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
-                            if title and href:
-                                raw_found.append({"title": title, "company": company, "url": href, "source": "Fresh Search (<=2d)", "snippet": card.inner_text()[:400]})
-                        except Exception:
-                            continue
+                    for pg_num in range(1, 6):
+                        if len(raw_found) >= max_items:
+                            break
+                        pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
+                        page.goto(
+                            f"https://www.naukri.com/{slug}-jobs{pg_suffix}?k={q.replace(' ', '%20')}&experience=4&jobAge=3",
+                            wait_until="domcontentloaded",
+                            timeout=25000,
+                        )
+                        page.wait_for_timeout(2800)
+                        _scroll_to_bottom()
+                        cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
+                        if not cards:
+                            break
+                        for card in cards:
+                            try:
+                                t_el = card.locator("a.title, a.jobTitle, .row1 a").first
+                                title = t_el.inner_text().strip() if t_el.count() > 0 else ""
+                                href = (t_el.get_attribute("href") or "") if t_el.count() > 0 else ""
+                                if href.startswith("/"):
+                                    href = f"https://www.naukri.com{href}"
+                                comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
+                                company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                                if title and href:
+                                    raw_found.append({"title": title, "company": company, "url": href, "source": f"Search p{pg_num} ({slug})", "snippet": card.inner_text()[:450]})
+                            except Exception:
+                                continue
             finally:
                 ctx.close()
 
@@ -748,7 +773,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
             "manual_review": len(manual_rev),
             "rejected": len(rejected),
         },
-        "jobs": unique_jobs[:80],
+        "jobs": unique_jobs[:350],
     }
     disc_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return {"ok": True, **payload}
@@ -1402,10 +1427,11 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
     global_companies = _load_global_companies()
-    disc = discover_naukri_jobs_for_profile(profile_id, max_items=110)
+    disc = discover_naukri_jobs_for_profile(profile_id, max_items=450)
     candidates = [
         j for j in disc.get("jobs", [])
-        if norm_url(j.get("url", "")) not in seen_urls
+        if j.get("score", 0) >= 56
+        and norm_url(j.get("url", "")) not in seen_urls
         and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
     ]
 
