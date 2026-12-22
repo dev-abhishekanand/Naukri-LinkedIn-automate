@@ -116,10 +116,19 @@ SIMULATION_QUERIES = [
 ]
 
 
-def _load_raw_audit() -> tuple[dict, dict]:
-    snap = json.loads(AUDIT_SNAPSHOT_PATH.read_text(encoding="utf-8")) if AUDIT_SNAPSHOT_PATH.exists() else {}
-    extra = json.loads(AUDIT_EXTRA_PATH.read_text(encoding="utf-8")) if AUDIT_EXTRA_PATH.exists() else {}
-    return snap, extra
+def _load_raw_audit(profile_id: str = "default") -> tuple[dict, dict]:
+    pdir = get_profile_storage_dir(profile_id)
+    p_snap = pdir / "audit_snapshot.json"
+    p_extra = pdir / "audit_extra.json"
+    if p_snap.exists():
+        snap = json.loads(p_snap.read_text(encoding="utf-8"))
+        extra = json.loads(p_extra.read_text(encoding="utf-8")) if p_extra.exists() else {}
+        return snap, extra
+    if profile_id == "default":
+        snap = json.loads(AUDIT_SNAPSHOT_PATH.read_text(encoding="utf-8")) if AUDIT_SNAPSHOT_PATH.exists() else {}
+        extra = json.loads(AUDIT_EXTRA_PATH.read_text(encoding="utf-8")) if AUDIT_EXTRA_PATH.exists() else {}
+        return snap, extra
+    return {}, {}
 
 
 def _section_text(snap: dict, sid: str) -> str:
@@ -129,9 +138,27 @@ def _section_text(snap: dict, sid: str) -> str:
     return ""
 
 
-def build_profile_audit_report(profile: dict | None = None) -> dict:
+def build_profile_audit_report(profile: dict | None = None, profile_id: str = "default") -> dict:
     prof = profile or load_profile()
-    snap, extra = _load_raw_audit()
+    snap, extra = _load_raw_audit(profile_id)
+    if not snap and profile_id != "default":
+        return {
+            "snapshot_captured": False,
+            "recommended_jobs_available": 0,
+            "score_before": 0,
+            "score_after": 94,
+            "score_disclaimer": "Not audited yet for this profile. Click Connect Naukri Login, then Refresh Audit.",
+            "inventory": [],
+            "keyword_taxonomy": KEYWORD_TAXONOMY,
+            "research_blueprint": RESEARCH_BLUEPRINT,
+            "recruiter_simulation": {
+                "disclaimer": "Internal keyword & attribute coverage simulation (not actual Naukri Resdex search position).",
+                "before": [],
+                "after": [],
+                "avg_before_pct": 0,
+                "avg_after_pct": 100,
+            },
+        }
     hdr = extra.get("header") or ""
     rem = extra.get("remaining_sections") or {}
     settings_txt = snap.get("settings_info") or ""
@@ -159,13 +186,13 @@ def build_profile_audit_report(profile: dict | None = None) -> dict:
     inventory = [
         {
             "section": "Basic Header (Name, Exp, CTC, Notice)",
-            "current": "Name includes 'Frontend Developer'; Exp: '3 Years 6 Months'; Salary: '₹ 0'; Notice: '15 Days or less'; Phone & Email verified.",
+            "current": (hdr[:180] if hdr else "Name includes 'Frontend Developer'; Exp: '3 Years 6 Months'; Notice: '15 Days or less'; Phone & Email verified."),
             "status": "Requires improvement",
             "optimization_possible": True,
-            "recommended": "Confirm actual total experience (4 Yrs 7 Mos from Dec 2021–Present) and set non-zero Current CTC so salary filters don't drop your profile; keep name clean.",
+            "recommended": "Clean display name (remove 'Frontend Developer' suffix), set Experience to 3.8 Yrs (3 Yrs 10 Mos), and leave CTC untouched.",
             "priority": "Critical",
             "approval_required": True,
-            "needs_confirmation": "Confirm exact Current CTC & Expected CTC (LPA) and whether to update header experience to 4 Yrs 7 Mos.",
+            "needs_confirmation": "Click 'Apply Live Overhaul Now' (with Clean Name + 3.8y Experience checked) to apply.",
         },
         {
             "section": "Resume Headline",
@@ -720,7 +747,63 @@ def upload_profile_resume(profile_id: str, filename: str, content_base64: str) -
     return {"ok": True, "profile_id": profile_id, "filename": safe_name, "bytes": len(raw_bytes)}
 
 
+def capture_profile_audit_snapshot(profile_id: str = "default") -> dict:
+    from playwright.sync_api import sync_playwright
+    from .browser import launch_context
+
+    items = load_naukri_profiles()
+    prof = next((p for p in items if p["id"] == profile_id), _default_profile_record())
+    sess = prof.get("session_name") or "naukri"
+    pdir = get_profile_storage_dir(profile_id)
+    sections_out = []
+    hdr_txt = ""
+    settings_txt = ""
+    rem_sections = {}
+    rec_count = 0
+
+    with sync_playwright() as p:
+        ctx = launch_context(p, sess, headless=False)
+        page = ctx.new_page()
+        try:
+            page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(4500)
+            if "nlogin" in page.url.lower():
+                return {"ok": False, "error": "Not logged in"}
+            for sid in ("#lazyAttachCV", "#lazyResumeHead", "#lazyKeySkills", "#lazyEmployment", "#lazyEducation", "#lazyITSkills", "#lazyProfileSummary"):
+                el = page.locator(sid).first
+                if el.count() > 0:
+                    sections_out.append({"id": sid, "text": el.inner_text()[:1500]})
+            hd_el = page.locator(".hdn, .basic-details, [class*='profileHeader']").first
+            if hd_el.count() > 0:
+                hdr_txt = hd_el.inner_text()[:400]
+            for name_k, sel in (("Projects", "#lazyProject"), ("Accomplishments", "#lazyAccomplishment"), ("Career profile", "#lazyDesiredProfile"), ("Personal details", "#lazyPersonalDetail")):
+                el = page.locator(sel).first
+                if el.count() > 0:
+                    rem_sections[name_k] = el.inner_text()[:600]
+
+            page.goto("https://www.naukri.com/mnjuser/settings/communication", wait_until="domcontentloaded", timeout=25000)
+            page.wait_for_timeout(2500)
+            settings_txt = page.inner_text("body")[:800]
+
+            page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=25000)
+            page.wait_for_timeout(3000)
+            rec_count = page.locator("article.jobTuple, .jobTuple").count()
+        finally:
+            ctx.close()
+
+    (pdir / "audit_snapshot.json").write_text(
+        json.dumps({"sections": sections_out, "settings_info": settings_txt, "recommended_count": rec_count}, indent=2),
+        encoding="utf-8",
+    )
+    (pdir / "audit_extra.json").write_text(
+        json.dumps({"header": hdr_txt, "remaining_sections": rem_sections}, indent=2),
+        encoding="utf-8",
+    )
+    return {"ok": True, "profile_id": profile_id, "sections": len(sections_out), "recommended_count": rec_count}
+
+
 def connect_profile_naukri_session(profile_id: str) -> dict:
+    from urllib.parse import urlparse
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
 
@@ -733,17 +816,22 @@ def connect_profile_naukri_session(profile_id: str) -> dict:
     with sync_playwright() as p:
         ctx = launch_context(p, sess, headless=False)
         page = ctx.new_page()
-        page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(3000)
-        if "nlogin" in page.url.lower() or "login" in page.url.lower():
-            # Give user up to 120s to complete login in the opened browser window
-            for _ in range(60):
-                page.wait_for_timeout(2000)
-                if "mnjuser/profile" in page.url.lower() or "mnjuser/homepage" in page.url.lower():
+        page.goto("https://www.naukri.com/nlogin/login", wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(2500)
+        # Check URL path strictly (never query params like ?URL=...)
+        for _ in range(90):
+            try:
+                if page.is_closed():
+                    break
+                parsed_path = urlparse(page.url).path.lower()
+                if parsed_path.startswith("/mnjuser/") and "nlogin" not in parsed_path:
                     logged_in = True
                     break
-        else:
-            logged_in = True
+                page.wait_for_timeout(2000)
+            except Exception:
+                break
+        if logged_in:
+            page.wait_for_timeout(2000)
         ctx.close()
 
     for p in items:
@@ -751,6 +839,11 @@ def connect_profile_naukri_session(profile_id: str) -> dict:
             p["connected"] = logged_in
             break
     save_naukri_profiles(items)
+    if logged_in:
+        try:
+            capture_profile_audit_snapshot(profile_id)
+        except Exception:
+            pass
     return {"ok": True, "profile_id": profile_id, "connected": logged_in, "session_name": sess}
 
 
@@ -827,6 +920,7 @@ def apply_live_profile_overhaul(
     variant_idx: int | None = None,
     update_experience: bool = True,
     update_visibility: bool = True,
+    header_name: str | None = None,
 ) -> dict:
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
@@ -908,16 +1002,21 @@ def apply_live_profile_overhaul(
             except Exception:
                 pass
 
-            # 5. Experience -> 3.8 years (3 Years 10 Months), explicitly leaving CTC untouched
-            if update_experience:
+            # 5. Basic Header (Clean Name + Experience -> 3.8y), explicitly leaving CTC untouched
+            if update_experience or header_name:
                 try:
                     ed = page.locator(".hdn .edit, .basic-details .edit, [class*='profileHeader'] .edit").first
                     if ed.count() > 0:
                         ed.click()
                         page.wait_for_timeout(1200)
+                        if header_name and header_name.strip():
+                            name_el = page.locator("#name, input[placeholder*='Name' i]").first
+                            if name_el.count() > 0:
+                                name_el.fill(header_name.strip())
+                                updated_sections.append(f"Basic Header Name ({header_name.strip()})")
                         yr_el = page.locator("input[placeholder*='Years' i], #exp-years-droopeFor").first
                         mo_el = page.locator("input[placeholder*='Months' i], #exp-months-droopeFor").first
-                        if yr_el.count() > 0 and mo_el.count() > 0:
+                        if update_experience and yr_el.count() > 0 and mo_el.count() > 0:
                             exp_f = float(prof.get("experience_years") or 3.8)
                             yrs = int(exp_f)
                             mos = round((exp_f - yrs) * 12)
@@ -925,9 +1024,9 @@ def apply_live_profile_overhaul(
                             page.locator(f"li:has-text('{yrs} Year')").first.click()
                             mo_el.click()
                             page.locator(f"li:has-text('{mos} Month')").first.click()
-                            page.locator("#saveBasicDetailsBtn, button:has-text('Save')").first.click()
-                            page.wait_for_timeout(1500)
                             updated_sections.append(f"Experience ({yrs}y {mos}m, CTC untouched)")
+                        page.locator("#saveBasicDetailsBtn, button:has-text('Save')").first.click()
+                        page.wait_for_timeout(1500)
                 except Exception:
                     pass
 
@@ -1008,6 +1107,10 @@ def apply_live_profile_overhaul(
         "ctc_untouched": True,
     })
     log_path.write_text(json.dumps(logs[-30:], indent=2), encoding="utf-8")
+    try:
+        capture_profile_audit_snapshot(profile_id)
+    except Exception:
+        pass
     return {"ok": True, "profile_id": profile_id, "variant": variant["name"], "updated_sections": updated_sections}
 
 

@@ -23,8 +23,9 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
   const [newTarget, setNewTarget] = useState(30);
   const [newThreshold, setNewThreshold] = useState(70);
   const [newMode, setNewMode] = useState('authorized_auto');
+  const [headerNameInput, setHeaderNameInput] = useState('Abhishek Anand');
 
-  const report = status?.naukri360_report;
+  const report = status?.naukri360_reports_by_profile?.[selectedPid] || status?.naukri360_report;
   const profiles = status?.naukri360_profiles || [];
   const discovery = status?.naukri360_discovery_by_profile?.[selectedPid] || status?.naukri360_discovery || { funnel: {}, jobs: [] };
   const telemetry = status?.naukri360_telemetry?.[selectedPid];
@@ -72,12 +73,17 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
   const runLiveOverhaul = () =>
     callJson(
       '/api/naukri360/overhaul',
-      { profile_id: selectedPid, update_experience: true, update_visibility: true },
+      { profile_id: selectedPid, update_experience: true, update_visibility: true, header_name: headerNameInput },
       'overhaul',
       (r) =>
         r.ok
           ? `Live Overhaul applied (${r.variant}): ${(r.updated_sections || []).join(', ') || 'Synced'}`
           : `Overhaul failed: ${r.error || 'Session not connected'}`
+    );
+
+  const runRefreshAudit = () =>
+    callJson('/api/naukri360/refresh-audit', { profile_id: selectedPid }, 'refresh_audit', (r) =>
+      r.ok ? `Captured live 13-section audit for "${selectedPid}" (${r.sections} sections, ${r.recommended_count} recommended jobs).` : `Audit failed: ${r.error}`
     );
 
   const run3DayCheck = () =>
@@ -120,7 +126,11 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
         apply_mode: newMode,
       },
       'add_profile',
-      () => `Profile "${newName}" created with isolated storage & browser session. Now upload its Resume PDF and click Connect Naukri.`
+      (res) => {
+        const created = (res?.naukri360_profiles || []).slice(-1)[0];
+        if (created?.id) setSelectedPid(created.id);
+        return `Profile "${newName}" created with isolated storage & browser session. Click Connect Naukri Login on its card to sign in.`;
+      }
     );
     setNewName('');
   };
@@ -254,7 +264,21 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
                 Updates Resume PDF, Headline, Summary, Standardized Key Skills, IT Skills (2026), Standalone Projects (CarePulse, Omniful, CoolAnt), 3.8y Exp &amp; Visibility (CTC untouched). Daily resume refresh at 08:45 AM; momentum check every 3 days.
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={headerNameInput}
+                onChange={(e) => setHeaderNameInput(e.target.value)}
+                placeholder="Clean Display Name (e.g. Abhishek Anand)"
+                title="Confirmed Basic Header Display Name"
+                className="h-9 px-3 rounded-xl bg-slate-950 border border-white/10 text-xs text-white w-44"
+              />
+              <button
+                disabled={!!busyAction}
+                onClick={runRefreshAudit}
+                className="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-white font-medium disabled:opacity-50"
+              >
+                {busyAction === 'refresh_audit' ? 'Capturing Audit...' : 'Refresh Audit'}
+              </button>
               <button
                 disabled={!!busyAction}
                 onClick={runTelemetry}

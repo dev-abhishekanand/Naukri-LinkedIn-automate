@@ -143,6 +143,7 @@ export interface StatusData {
     recruiter_simulation: { disclaimer: string; avg_before_pct: number; avg_after_pct: number; before: Array<{ query: string; coverage_pct: number }>; after: Array<{ query: string; coverage_pct: number }> };
   };
   naukri360_discovery?: { funnel: any; jobs: any[] };
+  naukri360_reports_by_profile?: Record<string, StatusData['naukri360_report']>;
   naukri360_discovery_by_profile?: Record<string, { funnel: any; jobs: any[] }>;
   naukri360_telemetry?: Record<string, {
     latest: any;

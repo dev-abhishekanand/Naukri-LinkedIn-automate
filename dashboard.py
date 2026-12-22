@@ -15,6 +15,7 @@ from optimizer.naukri360 import (
     add_naukri_profile,
     apply_live_profile_overhaul,
     build_profile_audit_report,
+    capture_profile_audit_snapshot,
     connect_profile_naukri_session,
     discover_naukri_jobs_for_profile,
     fetch_naukri_performance_telemetry,
@@ -2381,7 +2382,11 @@ class Handler(BaseHTTPRequestHandler):
             snapshot["telegram_ready"] = bool(_get_env_or_profile("tg_api_id", "TG_API_ID") and _get_env_or_profile("tg_api_hash", "TG_API_HASH"))
             snapshot["telegram_connected"] = (SESSIONS_DIR / "telegram.session").exists()
             snapshot["naukri360_profiles"] = load_naukri_profiles()
-            snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"])
+            snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"], profile_id="default")
+            snapshot["naukri360_reports_by_profile"] = {
+                p["id"]: build_profile_audit_report(p, profile_id=p["id"])
+                for p in snapshot["naukri360_profiles"]
+            }
             disc_file = get_profile_storage_dir("default") / "discovered_jobs.json"
             snapshot["naukri360_discovery"] = json.loads(disc_file.read_text(encoding="utf-8")) if disc_file.exists() else {"funnel": {}, "jobs": []}
             snapshot["naukri360_discovery_by_profile"] = {
@@ -2881,7 +2886,16 @@ class Handler(BaseHTTPRequestHandler):
                 variant_idx=payload.get("variant_idx"),
                 update_experience=bool(payload.get("update_experience", True)),
                 update_visibility=bool(payload.get("update_visibility", True)),
+                header_name=payload.get("header_name"),
             )
+            self._send_json(res)
+            return
+
+        if path == "/api/naukri360/refresh-audit":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            res = capture_profile_audit_snapshot(payload.get("profile_id", "default"))
             self._send_json(res)
             return
 
