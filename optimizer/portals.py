@@ -17,19 +17,25 @@ from .config import (
     LI_MANUAL_PATH,
     LI_TRACKER_PATH,
     MANUAL_JOBS_PATH,
+    NAUKRI_EXTERNAL_PATH,
     SCREENSHOTS_DIR,
     is_domain_match,
     is_exp_allowed,
     score_job,
 )
-from .storage import add_applied_job, add_manual_job, job_key, load_seen_history, mark_seen, norm_url
+from .storage import add_applied_job, add_manual_job, add_naukri_external_job, job_key, load_seen_history, log_portal_line, mark_seen, norm_url
+
+
+def _plog(portal: str, msg: str):
+    print(msg, flush=True)
+    log_portal_line(portal, msg)
 
 
 def _is_within_two_days(posted_text: str) -> bool:
     t = posted_text.lower().strip()
     if not t:
         return True
-    return any(k in t for k in ("just now", "few hours", "today", "hour", "minute", "1 day", "2 days"))
+    return any(k in t for k in ("just now", "just posted", "few hours", "today", "hour", "minute", "1 day", "2 days", "1d", "2d"))
 
 
 def auto_apply_naukri(
@@ -38,16 +44,16 @@ def auto_apply_naukri(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
-    time_limit_minutes: int = 30,
+    time_limit_minutes: int = 0,
     headless: bool = False,
 ) -> int:
-    deadline = time.time() + time_limit_minutes * 60
+    deadline = (time.time() + time_limit_minutes * 60) if time_limit_minutes and time_limit_minutes > 0 else float("inf")
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
-    locations = locations_override or profile.get("preferred_locations") or ["Bengaluru"]
+    locations = locations_override or ["india"]
     applied_count = 0
-    seen_urls, seen_keys = load_seen_history([APPLIED_JOBS_PATH, MANUAL_JOBS_PATH])
+    seen_urls, seen_keys = load_seen_history([APPLIED_JOBS_PATH, MANUAL_JOBS_PATH, NAUKRI_EXTERNAL_PATH])
 
-    print(f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
+    _plog("naukri", f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, target {max_apply}, locations={locations}, sort=date)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "naukri", headless=headless)
         page = ctx.new_page()
@@ -56,26 +62,26 @@ def auto_apply_naukri(
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
                 loc_slug = loc.strip().lower().replace(" ", "-")
-                for role in roles[:6]:
+                for role in roles[:8]:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     role_slug = role.lower().replace(" ", "-").replace("+", "")
                     wfh_param = "&wfhType=2" if work_mode == "remote" else "&wfhType=3" if work_mode == "hybrid" else ""
-                    for page_num in (1, 2, 3):
+                    for page_num in (1, 2, 3, 4):
                         if applied_count >= max_apply or time.time() >= deadline:
                             break
                         page_suffix = f"-{page_num}" if page_num > 1 else ""
-                        search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}{page_suffix}?jobAge={max_age_days}&experience=4{wfh_param}"
-                        print(f"[naukri-apply] Searching (p{page_num}): {search_url}")
+                        search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}{page_suffix}?jobAge={max_age_days}&experience=4&sort=date{wfh_param}"
+                        _plog("naukri", f"[naukri-apply] Searching (p{page_num}): {search_url}")
                         page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                         try:
                             page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
                         except Exception:
                             break
-                        page.wait_for_timeout(1500)
+                        page.wait_for_timeout(1200)
 
                         cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
-                        print(f"[naukri-apply] Found {len(cards)} jobs for '{role}' in '{loc}' p{page_num} (<= {max_age_days}d).")
+                        _plog("naukri", f"[naukri-apply] Found {len(cards)} jobs for '{role}' in '{loc}' p{page_num}.")
                         if not cards:
                             break
 
@@ -101,7 +107,6 @@ def auto_apply_naukri(
                                 continue
                             seen_urls.add(clean_href)
                             seen_keys.add(key)
-                            mark_seen(href, title, company)
 
                             snippet = card.inner_text()
                             if not is_domain_match(title) or not is_exp_allowed(snippet, 6):
@@ -109,18 +114,20 @@ def auto_apply_naukri(
 
                             score = score_job(title, snippet, profile)
                             if score < 3:
+                                mark_seen(href, title, company)
                                 add_manual_job(title, company, href, posted_txt, f"Low match ({score}/5 ★)", score)
                                 continue
 
                             job_page = ctx.new_page()
                             try:
                                 job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
-                                job_page.wait_for_timeout(1500)
+                                job_page.wait_for_timeout(1200)
                                 ext_btn = job_page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
                                 if ext_btn.count() > 0:
                                     ext_href = ext_btn.get_attribute("href") or href
-                                    add_manual_job(title, company, ext_href, posted_txt, "Apply on company site", score)
-                                    print(f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                    mark_seen(href, title, company)
+                                    add_naukri_external_job(title, company, ext_href, posted_txt, "Apply on company site", score)
+                                    _plog("naukri", f"[naukri-apply] External Apply ({score}/5 ★): {title} ({company})")
                                     continue
                                 apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
                                 if apply_btn.count() > 0:
@@ -128,21 +135,23 @@ def auto_apply_naukri(
                                     job_page.wait_for_timeout(1500)
                                     answer_naukri_questionnaire(job_page, profile)
                                     if "naukri.com" not in job_page.url:
-                                        add_manual_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site", score)
-                                        print(f"[naukri-apply] Saved to Manual Apply (3rd-party, {score}/5 ★): {title} ({company})")
+                                        mark_seen(href, title, company)
+                                        add_naukri_external_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site", score)
+                                        _plog("naukri", f"[naukri-apply] External Apply (3rd-party, {score}/5 ★): {title} ({company})")
                                     else:
                                         applied_count += 1
+                                        mark_seen(href, title, company)
                                         add_applied_job(title, company, href, posted_txt, score)
-                                        print(f"[naukri-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title}")
+                                        _plog("naukri", f"[naukri-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title}")
                                 else:
                                     add_manual_job(title, company, href, posted_txt, "Manual apply required", score)
-                                    print(f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                    _plog("naukri", f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
                             except Exception:
                                 add_manual_job(title, company, href, posted_txt, "Could not auto-apply", score)
                             finally:
                                 job_page.close()
 
-            print(f"[naukri-apply] Done. Total applied: {applied_count}")
+            _plog("naukri", f"[naukri-apply] Done. Total applied: {applied_count}")
             return applied_count
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
@@ -159,11 +168,10 @@ def auto_apply_linkedin(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
-    time_limit_minutes: int = 30,
+    time_limit_minutes: int = 0,
     headless: bool = False,
 ) -> int:
-    deadline = time.time() + time_limit_minutes * 60
-    tpr_sec = max_age_days * 86400
+    deadline = (time.time() + time_limit_minutes * 60) if time_limit_minutes and time_limit_minutes > 0 else float("inf")
     applied_count = 0
     seen_urls, seen_keys = load_seen_history([LI_APPLIED_PATH, LI_MANUAL_PATH])
 
@@ -172,162 +180,179 @@ def auto_apply_linkedin(
         '("JavaScript" OR "MERN" OR "Full Stack" OR "UI Developer") NOT ("Java" OR ".NET" OR "PHP" OR "Principal" OR "Staff")',
         '("React.js" OR "Node.js" OR "Web Developer" OR "Software Engineer") NOT ("Java" OR "Android" OR "iOS" OR "QA")',
     ]
-    search_locs = ["India", *(locations_override or profile.get("preferred_locations") or ["Bengaluru"])]
+    search_locs = locations_override or ["India"]
+    tpr_windows = [86400] if max_age_days <= 1 else [86400, max_age_days * 86400]
+    card_sel = "[componentkey*='job'][role='button'], li[data-occludable-job-id], .job-card-container"
 
-    print(f"[linkedin-apply] Starting Easy Apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
+    _plog("linkedin", f"[linkedin-apply] Starting Easy Apply (24h-first freshness, target {max_apply}, locations={search_locs})...")
     with sync_playwright() as p:
         ctx = launch_context(p, "linkedin", headless=headless)
         page = ctx.new_page()
         try:
-            for loc in search_locs:
+            for tpr_sec in tpr_windows:
                 if applied_count >= max_apply or time.time() >= deadline:
                     break
-                for bq in boolean_queries:
+                for loc in search_locs:
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
-                    for start_offset in (0, 25, 50, 75, 100, 125):
+                    for bq in boolean_queries:
                         if applied_count >= max_apply or time.time() >= deadline:
                             break
-                        wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
-                        search_url = (
-                            f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(bq)}"
-                            f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&f_E=2%2C3%2C4&sortBy=DD&start={start_offset}{wt}"
-                        )
-                        print(f"[linkedin-apply] Searching Boolean query in {loc} (page {start_offset // 25 + 1})...")
-                        page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-                        try:
-                            page.wait_for_selector("[componentkey*='job'][role='button']", timeout=12000)
-                        except Exception:
-                            print(f"[linkedin-apply] No job cards rendered in '{loc}'.")
-                            break
-
-                        # Ensure Easy Apply filter pill is active if /jobs/search-results/ dropped f_AL=true
-                        ea_pill = page.locator("button[aria-label*='Easy Apply filter'], button:has-text('Easy Apply')").first
-                        if ea_pill.count() > 0 and ea_pill.is_visible():
-                            try:
-                                ap = ea_pill.get_attribute("aria-pressed")
-                                ac = ea_pill.get_attribute("aria-checked")
-                                if ap != "true" and ac != "true":
-                                    ea_pill.click()
-                                    page.wait_for_timeout(1800)
-                            except Exception:
-                                pass
-
-                        for _ in range(4):
-                            page.evaluate("""() => {
-                                document.querySelectorAll('div, ul').forEach(el => {
-                                    if (el.scrollHeight > el.clientHeight + 100 && el.clientHeight > 200) {
-                                        el.scrollTop += 600;
-                                    }
-                                });
-                            }""")
-                            page.wait_for_timeout(400)
-
-                        cards = page.locator("[componentkey*='job'][role='button']").all()
-                        print(f"[linkedin-apply] Found {len(cards)} jobs in '{loc}' (page {start_offset // 25 + 1}).")
-
-                        for card in cards:
+                        for start_offset in (0, 25, 50, 75, 100, 125):
                             if applied_count >= max_apply or time.time() >= deadline:
                                 break
+                            wt = "&f_WT=2" if work_mode == "remote" else "&f_WT=3" if work_mode == "hybrid" else ""
+                            search_url = (
+                                f"https://www.linkedin.com/jobs/search/?keywords={quote_plus(bq)}"
+                                f"&location={quote_plus(loc.strip())}&f_TPR=r{tpr_sec}&f_AL=true&f_E=2%2C3%2C4&sortBy=DD&start={start_offset}{wt}"
+                            )
+                            _plog("linkedin", f"[linkedin-apply] Searching ({tpr_sec // 3600}h) in {loc} (p{start_offset // 25 + 1})...")
+                            loaded = False
+                            for _try in range(2):
+                                try:
+                                    page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
+                                    loaded = True
+                                    break
+                                except Exception:
+                                    page.wait_for_timeout(1500)
+                            if not loaded:
+                                _plog("linkedin", f"[linkedin-apply] Navigation timeout on {loc} p{start_offset // 25 + 1}, skipping page.")
+                                continue
                             try:
-                                raw_lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
-                                lines = [
-                                    re.sub(r"\s*\(Verified job\)\s*", "", ln, flags=re.I).strip()
-                                    for ln in raw_lines
-                                    if ln.lower() not in ("promoted", "easy apply", "viewed", "actively recruiting", "be an early applicant")
-                                ]
-                                title = lines[0] if lines else "LinkedIn Job"
-                                company = next((ln for ln in lines[1:] if ln.lower() != title.lower()), "Company")
+                                page.wait_for_selector(card_sel, timeout=12000)
+                            except Exception:
+                                _plog("linkedin", f"[linkedin-apply] No job cards rendered in '{loc}'.")
+                                break
 
-                                key = job_key(title, company)
-                                if key in seen_keys or not is_domain_match(title):
+                            # Ensure Easy Apply filter pill is active if /jobs/search-results/ dropped f_AL=true
+                            ea_pill = page.locator("button[aria-label*='Easy Apply filter'], button:has-text('Easy Apply')").first
+                            if ea_pill.count() > 0 and ea_pill.is_visible():
+                                try:
+                                    ap = ea_pill.get_attribute("aria-pressed")
+                                    ac = ea_pill.get_attribute("aria-checked")
+                                    if ap != "true" and ac != "true":
+                                        ea_pill.click()
+                                        page.wait_for_timeout(1800)
+                                except Exception:
+                                    pass
+
+                            for _ in range(4):
+                                page.evaluate("""() => {
+                                    document.querySelectorAll('div, ul').forEach(el => {
+                                        if (el.scrollHeight > el.clientHeight + 100 && el.clientHeight > 200) {
+                                            el.scrollTop += 600;
+                                        }
+                                    });
+                                }""")
+                                page.wait_for_timeout(400)
+
+                            cards = page.locator(card_sel).all()
+                            _plog("linkedin", f"[linkedin-apply] Found {len(cards)} jobs in '{loc}' (p{start_offset // 25 + 1}).")
+
+                            for card in cards:
+                                if applied_count >= max_apply or time.time() >= deadline:
+                                    break
+                                try:
+                                    raw_lines = [ln.strip() for ln in card.inner_text().splitlines() if ln.strip()]
+                                    lines = [
+                                        re.sub(r"\s*\(Verified job\)\s*", "", ln, flags=re.I).strip()
+                                        for ln in raw_lines
+                                        if ln.lower() not in ("promoted", "easy apply", "viewed", "actively recruiting", "be an early applicant")
+                                    ]
+                                    title = lines[0] if lines else "LinkedIn Job"
+                                    company = next((ln for ln in lines[1:] if ln.lower() != title.lower()), "Company")
+
+                                    key = job_key(title, company)
+                                    if key in seen_keys or not is_domain_match(title):
+                                        continue
+
+                                    card.scroll_into_view_if_needed()
+                                    card.click()
+                                    page.wait_for_timeout(1500)
+                                except Exception:
                                     continue
 
-                                card.scroll_into_view_if_needed()
-                                card.click()
-                                page.wait_for_timeout(1500)
-                            except Exception:
-                                continue
+                                m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
+                                job_id = m.group(1) if m else ""
+                                href = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page.url
 
-                            m = re.search(r"currentJobId=(\d+)", page.url) if "currentJobId=" in page.url else None
-                            job_id = m.group(1) if m else ""
-                            href = f"https://www.linkedin.com/jobs/view/{job_id}/" if job_id else page.url
+                                clean_href = norm_url(href)
+                                if clean_href in seen_urls:
+                                    continue
+                                seen_urls.add(clean_href)
+                                seen_keys.add(key)
 
-                            clean_href = norm_url(href)
-                            if clean_href in seen_urls:
-                                continue
-                            seen_urls.add(clean_href)
-                            seen_keys.add(key)
-                            mark_seen(href, title, company)
+                                desc_el = page.locator("main").first
+                                desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
+                                if not is_exp_allowed(desc_text, 6):
+                                    _plog("linkedin", f"[linkedin-apply] Skipped (exp > 6y): {title}")
+                                    continue
 
-                            desc_el = page.locator("main").first
-                            desc_text = desc_el.inner_text() if desc_el.count() > 0 else " ".join(lines)
-                            if not is_exp_allowed(desc_text, 6):
-                                print(f"[linkedin-apply] Skipped (exp > 6y): {title}")
-                                continue
+                                score = score_job(title, desc_text, profile)
+                                if score < 3:
+                                    mark_seen(href, title, company)
+                                    add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                    _plog("linkedin", f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
+                                    continue
 
-                            score = score_job(title, desc_text, profile)
-                            if score < 3:
-                                add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                print(f"[linkedin-apply] Low match ({score}/5 ★) -> Manual Apply: {title}")
-                                continue
+                                easy_btn = page.locator("button[aria-label*='Easy Apply'], button:has-text('Easy Apply'), button.jobs-apply-button").first
+                                if easy_btn.count() == 0:
+                                    mark_seen(href, title, company)
+                                    add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                    _plog("linkedin", f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                    continue
 
-                            easy_btn = page.locator("button[aria-label*='Easy Apply'], button:has-text('Easy Apply'), button.jobs-apply-button").first
-                            if easy_btn.count() == 0:
-                                add_manual_job(title, company, href, f"<={max_age_days}d", "External / No Easy Apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
-                                continue
-
-                            try:
-                                easy_btn.click()
-                                page.wait_for_timeout(1200)
-                                submitted = False
-                                for _ in range(8):
-                                    answer_linkedin_modal(page, profile)
-                                    submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
-                                    if submit_btn.count() > 0:
-                                        submit_btn.click()
-                                        page.wait_for_timeout(1500)
-                                        submitted = True
-                                        break
-                                    next_btn = page.locator(
-                                        "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
-                                    ).first
-                                    if next_btn.count() > 0:
-                                        next_btn.click()
-                                        page.wait_for_timeout(1000)
-                                    else:
-                                        break
-
-                                if submitted:
-                                    applied_count += 1
-                                    add_applied_job(title, company, href, f"<={max_age_days}d", score, LI_APPLIED_PATH, LI_TRACKER_PATH)
-                                    print(f"[linkedin-apply] ({applied_count}/{max_apply}) Easy Applied ({score}/5 ★): {title}")
-                                else:
-                                    add_manual_job(title, company, href, f"<={max_age_days}d", "Easy Apply needs manual input", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                                    print(f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
-                            except Exception:
-                                add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
-                            finally:
-                                for _ in range(3):
-                                    if page.locator("dialog[open], [role='dialog']").count() == 0:
-                                        break
-                                    try:
-                                        top_dlg = page.locator("dialog[open], [role='dialog']").last
-                                        dismiss_btn = top_dlg.locator(
-                                            "button:has-text('Done'), button:has-text('Discard'), button[aria-label='Dismiss']"
+                                try:
+                                    easy_btn.click()
+                                    page.wait_for_timeout(1200)
+                                    submitted = False
+                                    for _ in range(8):
+                                        answer_linkedin_modal(page, profile)
+                                        submit_btn = page.locator("button[aria-label='Submit application'], button:has-text('Submit application')").first
+                                        if submit_btn.count() > 0:
+                                            submit_btn.click()
+                                            page.wait_for_timeout(1500)
+                                            submitted = True
+                                            break
+                                        next_btn = page.locator(
+                                            "button[aria-label='Continue to next step'], button[aria-label='Review your application'], button:has-text('Next'), button:has-text('Review')"
                                         ).first
-                                        if dismiss_btn.count() > 0:
-                                            dismiss_btn.click(timeout=3000)
-                                            page.wait_for_timeout(400)
+                                        if next_btn.count() > 0:
+                                            next_btn.click()
+                                            page.wait_for_timeout(1000)
                                         else:
+                                            break
+
+                                    if submitted:
+                                        applied_count += 1
+                                        mark_seen(href, title, company)
+                                        add_applied_job(title, company, href, f"<={max_age_days}d", score, LI_APPLIED_PATH, LI_TRACKER_PATH)
+                                        _plog("linkedin", f"[linkedin-apply] ({applied_count}/{max_apply}) Easy Applied ({score}/5 ★): {title}")
+                                    else:
+                                        add_manual_job(title, company, href, f"<={max_age_days}d", "Easy Apply needs manual input", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                        _plog("linkedin", f"[linkedin-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                except Exception:
+                                    add_manual_job(title, company, href, f"<={max_age_days}d", "Could not auto-apply", score, LI_MANUAL_PATH, LI_TRACKER_PATH)
+                                finally:
+                                    for _ in range(3):
+                                        if page.locator("dialog[open], [role='dialog']").count() == 0:
+                                            break
+                                        try:
+                                            top_dlg = page.locator("dialog[open], [role='dialog']").last
+                                            dismiss_btn = top_dlg.locator(
+                                                "button:has-text('Done'), button:has-text('Discard'), button[aria-label='Dismiss']"
+                                            ).first
+                                            if dismiss_btn.count() > 0:
+                                                dismiss_btn.click(timeout=3000)
+                                                page.wait_for_timeout(400)
+                                            else:
+                                                page.keyboard.press("Escape")
+                                                page.wait_for_timeout(400)
+                                        except Exception:
                                             page.keyboard.press("Escape")
                                             page.wait_for_timeout(400)
-                                    except Exception:
-                                        page.keyboard.press("Escape")
-                                        page.wait_for_timeout(400)
 
-            print(f"[linkedin-apply] Done. Total applied: {applied_count}")
+            _plog("linkedin", f"[linkedin-apply] Done. Total applied: {applied_count}")
             return applied_count
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
@@ -344,21 +369,21 @@ def auto_apply_instahyre(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
-    time_limit_minutes: int = 30,
+    time_limit_minutes: int = 0,
     headless: bool = False,
 ) -> int:
-    deadline = time.time() + time_limit_minutes * 60
+    deadline = (time.time() + time_limit_minutes * 60) if time_limit_minutes and time_limit_minutes > 0 else float("inf")
     applied_count = 0
     seen_urls, seen_keys = load_seen_history([INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH])
 
-    print(f"[instahyre-apply] Starting auto-apply (limit {max_apply}, cutoff {time_limit_minutes}m)...")
+    _plog("instahyre", f"[instahyre-apply] Starting auto-apply (target {max_apply}, deep pagination)...")
     with sync_playwright() as p:
         ctx = launch_context(p, "instahyre", headless=headless)
         page = ctx.new_page()
         try:
             search_urls = [
-                "https://www.instahyre.com/candidate/opportunities/",
                 "https://www.instahyre.com/candidate/opportunities/?matching=true",
+                "https://www.instahyre.com/candidate/opportunities/",
             ]
             for s_url in search_urls:
                 if applied_count >= max_apply or time.time() >= deadline:
@@ -366,18 +391,18 @@ def auto_apply_instahyre(
                 page.goto(s_url, wait_until="domcontentloaded", timeout=30000)
                 page.wait_for_timeout(3000)
                 if "login" in page.url.lower():
-                    print("[instahyre-apply] ERROR: Not logged in. Click Connect / Re-login on Instahyre first.")
+                    _plog("instahyre", "[instahyre-apply] ERROR: Not logged in. Click Connect / Re-login on Instahyre first.")
                     return applied_count
 
-                for batch in range(8):
+                for batch in range(15):
                     if applied_count >= max_apply or time.time() >= deadline:
                         break
                     for _ in range(4):
                         page.evaluate("window.scrollBy(0, 900)")
-                        page.wait_for_timeout(400)
+                        page.wait_for_timeout(350)
 
                     cards = page.locator(".employer-block, .opportunity-card").all()
-                    print(f"[instahyre-apply] Batch {batch + 1}: Found {len(cards)} opportunities on Instahyre.")
+                    _plog("instahyre", f"[instahyre-apply] Batch {batch + 1}: Found {len(cards)} opportunities on Instahyre.")
 
                     new_in_batch = 0
                     for card in cards:
@@ -400,7 +425,6 @@ def auto_apply_instahyre(
                             if key in seen_keys:
                                 continue
                             seen_keys.add(key)
-                            mark_seen(href, title, company)
                             new_in_batch += 1
 
                             if not is_domain_match(title) or not is_exp_allowed(txt, 6):
@@ -408,6 +432,7 @@ def auto_apply_instahyre(
 
                             score = score_job(title, txt, profile)
                             if score < 3:
+                                mark_seen(href, title, company)
                                 add_manual_job(title, company, href, f"<={max_age_days}d", f"Low match ({score}/5 ★)", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
                                 continue
 
@@ -425,8 +450,9 @@ def auto_apply_instahyre(
                                 apply_btn.click()
                                 page.wait_for_timeout(1500)
                                 applied_count += 1
+                                mark_seen(href, title, company)
                                 add_applied_job(title, company, href, f"<={max_age_days}d", score, INSTAHYRE_APPLIED_PATH, INSTAHYRE_TRACKER_PATH)
-                                print(f"[instahyre-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title} ({company})")
+                                _plog("instahyre", f"[instahyre-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title} ({company})")
                             else:
                                 add_manual_job(title, company, href, f"<={max_age_days}d", "Manual apply required", score, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH)
                             close_btn = page.locator(".modal:visible button.close, .modal:visible [data-dismiss='modal'], button[aria-label='Close']:visible").first
@@ -447,10 +473,10 @@ def auto_apply_instahyre(
                     elif new_in_batch == 0:
                         break
 
-            print(f"[instahyre-apply] Done. Total applied: {applied_count}")
+            _plog("instahyre", f"[instahyre-apply] Done. Total applied: {applied_count}")
             return applied_count
         except Exception as exc:
-            print(f"[instahyre-apply] ERROR: {exc}")
+            _plog("instahyre", f"[instahyre-apply] ERROR: {exc}")
             return applied_count
         finally:
             ctx.close()
@@ -462,14 +488,14 @@ def auto_apply_hirist(
     max_age_days: int = 2,
     locations_override: list[str] | None = None,
     work_mode: str = "",
-    time_limit_minutes: int = 30,
+    time_limit_minutes: int = 0,
     headless: bool = False,
 ) -> int:
-    deadline = time.time() + time_limit_minutes * 60
+    deadline = (time.time() + time_limit_minutes * 60) if time_limit_minutes and time_limit_minutes > 0 else float("inf")
     applied_count = 0
     seen_urls, seen_keys = load_seen_history([HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH])
 
-    print(f"[hirist-apply] Starting auto-apply (posted <= {max_age_days} days, limit {max_apply}, cutoff {time_limit_minutes}m)...")
+    _plog("hirist", f"[hirist-apply] Starting auto-apply (posted <= {max_age_days} days, target {max_apply})...")
     with sync_playwright() as p:
         ctx = launch_context(p, "hirist", headless=headless)
         page = ctx.new_page()

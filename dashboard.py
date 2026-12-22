@@ -14,10 +14,13 @@ import yaml
 ROOT_DIR = Path(__file__).resolve().parent
 DATA_DIR = ROOT_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
+LOGS_DIR = DATA_DIR / "logs"
+LOGS_DIR.mkdir(exist_ok=True)
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
 DIST_DIR = ROOT_DIR / "frontend" / "dist"
 SESSIONS_DIR = ROOT_DIR / "sessions"
 MANUAL_JOBS_PATH = DATA_DIR / "manual_apply_jobs.json"
+NAUKRI_EXTERNAL_PATH = DATA_DIR / "naukri_external_jobs.json"
 APPLIED_JOBS_PATH = DATA_DIR / "applied_jobs.json"
 INBOX_PATH = DATA_DIR / "naukri_inbox.json"
 RESUME_PATH = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
@@ -159,11 +162,8 @@ scheduler_state = {
     "last_slot": "",
     "slots": [
         {"time": "08:45 IST", "label": "Profile & Resume Optimize Only"},
-        {"time": "09:00 - 09:30 IST", "label": "Naukri Auto-Apply (Max 25)"},
-        {"time": "09:30 - 10:00 IST", "label": "LinkedIn Easy Apply (Max 25)"},
-        {"time": "10:00 - 10:20 IST", "label": "Instahyre Auto-Apply (Max 25)"},
-        {"time": "10:20 - 10:45 IST", "label": "Hirist Auto-Apply (Max 25)"},
-        {"time": "10:50 IST", "label": "Daily Morning Digest"},
+        {"time": "09:00 IST", "label": "Sequential Auto-Apply (Naukri → LinkedIn → Instahyre → Hirist, 25 each)"},
+        {"time": "09:05 IST", "label": "Daily Morning Digest (after sequential chain)"},
         {"time": "20:00 IST", "label": "Evening Gmail Interview & Assessment Scan"},
     ],
 }
@@ -189,11 +189,8 @@ def scheduler_loop():
     ist = timezone(timedelta(hours=5, minutes=30))
     schedule_jobs = [
         ("08:45", [sys.executable, "-u", "morning_optimizer.py"], "Scheduled 8:45 AM Profile Optimizer"),
-        ("09:00", [sys.executable, "-u", "morning_optimizer.py", "--apply-naukri", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"], "Scheduled 9:00 AM Naukri Auto-Apply (25)"),
-        ("09:30", [sys.executable, "-u", "morning_optimizer.py", "--apply-linkedin", "--max-apply", "25", "--job-age", "2", "--time-limit", "30"], "Scheduled 9:30 AM LinkedIn Easy Apply (25)"),
-        ("10:00", [sys.executable, "-u", "morning_optimizer.py", "--apply-instahyre", "--max-apply", "25", "--time-limit", "20"], "Scheduled 10:00 AM Instahyre Auto-Apply (25)"),
-        ("10:20", [sys.executable, "-u", "morning_optimizer.py", "--apply-hirist", "--max-apply", "25", "--time-limit", "25"], "Scheduled 10:20 AM Hirist Auto-Apply (25)"),
-        ("10:50", None, "Scheduled 10:50 AM Daily Morning Digest"),
+        ("09:00", [sys.executable, "-u", "morning_optimizer.py", "--apply-all-seq", "--max-apply", "25", "--job-age", "2", "--time-limit", "0"], "Scheduled Sequential Auto-Apply (Naukri -> LinkedIn -> Instahyre -> Hirist)"),
+        ("09:05", None, "Scheduled Daily Morning Digest"),
         ("20:00", "__scan_interviews__", "Scheduled 8:00 PM Evening Gmail Interview Scan"),
     ]
     while True:
@@ -2256,6 +2253,13 @@ class Handler(BaseHTTPRequestHandler):
                     if ck:
                         reject_counts[ck] = reject_counts.get(ck, 0) + 1
             snapshot["manual_jobs"] = annotate_manual_jobs(load_manual_jobs(), reject_counts)
+            snapshot["naukri_external_jobs"] = annotate_manual_jobs(load_json_list(NAUKRI_EXTERNAL_PATH), reject_counts)
+            snapshot["portal_logs"] = {
+                p: (LOGS_DIR / f"{p}.log").read_text(encoding="utf-8").splitlines()[-120:]
+                if (LOGS_DIR / f"{p}.log").exists()
+                else []
+                for p in ("naukri", "linkedin", "instahyre", "hirist")
+            }
             applied = load_json_list(APPLIED_JOBS_PATH)
             today_str = datetime.now().strftime("%Y-%m-%d")
             snapshot["applied_jobs"] = applied
@@ -2715,6 +2719,15 @@ class Handler(BaseHTTPRequestHandler):
             items = remove_manual_job(payload.get("url", ""))
             bump_manual_applied()
             self._send_json({"ok": True, "manual_jobs": items})
+            return
+
+        if path == "/api/naukri/external-jobs/remove":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            items = remove_manual_job(payload.get("url", ""), NAUKRI_EXTERNAL_PATH)
+            bump_manual_applied()
+            self._send_json({"ok": True, "naukri_external_jobs": items})
             return
 
         if path == "/api/resumes/upload":

@@ -29,7 +29,9 @@ export interface StatusData {
   last_exit_code: number | null;
   sessions: Record<'naukri' | 'linkedin' | 'instahyre' | 'hirist', boolean>;
   manual_jobs?: JobItem[];
+  naukri_external_jobs?: JobItem[];
   applied_jobs?: JobItem[];
+  portal_logs?: Record<PortalKey, string[]>;
   applied_today?: number;
   daily_tracker?: TrackerRow[];
   naukri_inbox?: Array<{ summary: string; fetched_at: string }>;
@@ -323,7 +325,7 @@ export interface InterviewScanMeta {
   error?: string;
 }
 export type PortalKey = 'naukri' | 'linkedin' | 'instahyre' | 'hirist';
-export type WorkspaceTab = 'manual' | 'applied' | 'tracker' | 'logs' | 'inbox';
+export type WorkspaceTab = 'manual' | 'external' | 'applied' | 'tracker' | 'logs' | 'inbox';
 
 export const PORTAL_META: Record<PortalKey, { name: string; accent: string; badge: string }> = {
   naukri: { name: 'Naukri', accent: 'text-sky-400', badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },

@@ -5,12 +5,15 @@ import yaml
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 DATA_DIR.mkdir(exist_ok=True)
+LOGS_DIR = DATA_DIR / "logs"
+LOGS_DIR.mkdir(exist_ok=True)
 SESSIONS_DIR = ROOT_DIR / "sessions"
 SCREENSHOTS_DIR = ROOT_DIR / "screenshots"
 RESUME_SRC = ROOT_DIR / "Abhishek_Anand_Resume.pdf"
 PROFILE_PATH = ROOT_DIR / "profile.yaml"
 
 MANUAL_JOBS_PATH = DATA_DIR / "manual_apply_jobs.json"
+NAUKRI_EXTERNAL_PATH = DATA_DIR / "naukri_external_jobs.json"
 APPLIED_JOBS_PATH = DATA_DIR / "applied_jobs.json"
 INBOX_PATH = DATA_DIR / "naukri_inbox.json"
 DAILY_TRACKER_PATH = DATA_DIR / "daily_tracker.json"

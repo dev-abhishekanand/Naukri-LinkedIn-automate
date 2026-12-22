@@ -122,10 +122,11 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
         </select>
       </div>
       <div>
-        <label className="block text-[11px] text-slate-400 mb-1">Locations</label>
+        <label className="block text-[11px] text-slate-400 mb-1">Locations (blank = All India)</label>
         <input
           value={locations}
           onChange={(e) => setLocations(e.target.value)}
+          placeholder="All India (relocate anywhere)"
           className="w-full bg-slate-950 border border-white/10 rounded-lg px-2.5 py-1.5"
         />
       </div>
@@ -177,6 +178,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
       <div className="flex flex-wrap border-b border-white/10 bg-slate-950/50 px-3 pt-2 gap-1 text-xs">
         {[
           { id: 'manual', label: `Manual Apply (${d.manual.length})` },
+          ...(p === 'naukri' ? [{ id: 'external', label: `External Apply (${status?.naukri_external_jobs?.length ?? 0})` }] : []),
           { id: 'applied', label: `Applied Log (${d.applied.length})` },
           { id: 'tracker', label: 'Daily Tracker' },
           { id: 'logs', label: 'Live Logs' },
@@ -273,6 +275,60 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
           </div>
         )}
 
+        {wsTab === 'external' && p === 'naukri' && (
+          <div className="space-y-2.5">
+            {(status?.naukri_external_jobs?.length ?? 0) > 0 ? (
+              status?.naukri_external_jobs?.map((job) => (
+                <div
+                  key={job.url}
+                  className="flex items-center justify-between gap-3 p-3 rounded-lg bg-slate-950 border border-amber-500/20"
+                >
+                  <div className="min-w-0">
+                    <a
+                      href={job.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-amber-300 hover:underline block truncate"
+                    >
+                      {job.company} — {job.title} ↗
+                    </a>
+                    <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-1.5">
+                      <span>{job.score ? `${job.score}/5 ★ • ` : ''}{job.posted} • {job.reason}</span>
+                      {job.company_type === 'Consultancy / Staffing' && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-800 text-slate-300">Consultancy</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <a
+                      href={job.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs"
+                    >
+                      Apply Yourself ↗
+                    </a>
+                    <button
+                      onClick={() => openPitchForJob(job)}
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-xs"
+                    >
+                      Pitch →
+                    </button>
+                    <button
+                      onClick={() => post('/api/naukri/external-jobs/remove', { url: job.url })}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="text-xs text-slate-500 py-8 text-center">No external company-site Naukri jobs queued yet.</div>
+            )}
+          </div>
+        )}
+
         {wsTab === 'applied' && (
           <div className="space-y-2">
             {d.applied.length ? (
@@ -337,7 +393,11 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
             ref={logsEndRef}
             className="bg-slate-950 border border-white/10 rounded-lg p-3 text-xs text-emerald-300 h-80 overflow-y-auto whitespace-pre-wrap"
           >
-            {status?.logs?.length ? status.logs.join('\n') : 'No runs yet.'}
+            {status?.portal_logs?.[p]?.length
+              ? status.portal_logs[p].join('\n')
+              : status?.logs?.length
+              ? status.logs.join('\n')
+              : 'No runs yet.'}
           </pre>
         )}
 

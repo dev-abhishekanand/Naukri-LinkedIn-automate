@@ -27,9 +27,10 @@ def main():
     parser.add_argument("--apply-linkedin", action="store_true", help="Auto-apply to LinkedIn Easy Apply jobs")
     parser.add_argument("--apply-instahyre", action="store_true", help="Auto-apply to Instahyre jobs")
     parser.add_argument("--apply-hirist", action="store_true", help="Auto-apply to Hirist jobs")
+    parser.add_argument("--apply-all-seq", action="store_true", help="Run Naukri -> LinkedIn -> Instahyre -> Hirist sequentially")
     parser.add_argument("--max-apply", type=int, default=25, help="Max applications")
     parser.add_argument("--job-age", type=int, default=2, help="Max job age in days")
-    parser.add_argument("--time-limit", type=int, default=30, help="Cutoff time limit in minutes")
+    parser.add_argument("--time-limit", type=int, default=0, help="Cutoff time limit in minutes (0 = no time limit)")
     parser.add_argument("--locations", type=str, default="", help="Comma-separated locations")
     parser.add_argument("--work-mode", type=str, default="", help="Work mode: remote, hybrid, or empty")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode (for CI/GitHub Actions)")
@@ -59,6 +60,14 @@ def main():
         headless=args.headless,
     )
 
+    if args.apply_all_seq:
+        print("[seq-apply] Starting sequential chain: Naukri -> LinkedIn -> Instahyre -> Hirist (target 25 each, no time cutoff)...", flush=True)
+        auto_apply_naukri(profile, **common)
+        auto_apply_linkedin(profile, **common)
+        auto_apply_instahyre(profile, **common)
+        auto_apply_hirist(profile, **common)
+        print("[seq-apply] All 4 portals completed.", flush=True)
+        return
     if args.apply_instahyre:
         auto_apply_instahyre(profile, **common)
         return

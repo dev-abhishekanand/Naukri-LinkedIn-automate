@@ -6,10 +6,28 @@ from .config import (
     APPLIED_JOBS_PATH,
     DAILY_TRACKER_PATH,
     LEARNED_ANSWERS_PATH,
+    LOGS_DIR,
     MANUAL_JOBS_PATH,
+    NAUKRI_EXTERNAL_PATH,
     PENDING_QUESTIONS_PATH,
     SEEN_JOBS_PATH,
 )
+
+
+def log_portal_line(portal: str, msg: str):
+    p = LOGS_DIR / f"{portal}.log"
+    lines = []
+    if p.exists():
+        try:
+            lines = p.read_text(encoding="utf-8").splitlines()
+        except Exception:
+            lines = []
+    lines.append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+    p.write_text("\n".join(lines[-250:]) + "\n", encoding="utf-8")
+
+
+def add_naukri_external_job(title: str, company: str, url: str, posted: str, reason: str, score: int = 3):
+    add_manual_job(title, company, url, posted, reason, score, NAUKRI_EXTERNAL_PATH, DAILY_TRACKER_PATH)
 
 
 def norm_url(url: str) -> str:

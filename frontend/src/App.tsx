@@ -48,7 +48,7 @@ export default function App() {
 
   const [jobAge, setJobAge] = useState(2);
   const [maxApply, setMaxApply] = useState(25);
-  const [locations, setLocations] = useState('Bengaluru, Hyderabad, Pune, Gurugram, Mumbai, Remote');
+  const [locations, setLocations] = useState('');
   const [workMode, setWorkMode] = useState('');
   const [answersDraft, setAnswersDraft] = useState<Record<string, string>>({});
 
@@ -66,7 +66,6 @@ export default function App() {
         setRoles((data.profile.target_roles || []).join(', '));
         setSkills((data.profile.skills || []).join(', '));
         setExp(data.profile.experience_years ? String(data.profile.experience_years) : '');
-        if (data.profile.preferred_locations?.length) setLocations(data.profile.preferred_locations.join(', '));
         setResumeLink(data.profile.resume_link || '');
         setLinkedinUrl(data.profile.linkedin_url || '');
         setGithubUrl(data.profile.github_url || '');
