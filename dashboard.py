@@ -1368,7 +1368,7 @@ def build_freelance_smart_plan() -> dict:
     leads = load_json_list(FREELANCE_LEADS_PATH)
     ranked = []
     for ld in leads:
-        if ld.get("status") in ("Archived", "Won"):
+        if ld.get("status") in ("Archived", "Won") or int(ld.get("fit_score") or 0) < 3:
             continue
         has_contact = bool(ld.get("contact_email") or ld.get("whatsapp_phone") or ld.get("apply_url") or ld.get("contact_handle"))
         if not has_contact:
@@ -1808,8 +1808,17 @@ def scan_remote_freelance_boards() -> dict:
     except Exception as exc:
         errors.append(f"WeWorkRemotely: {exc}")
 
-    FREELANCE_REMOTE_PATH.write_text(json.dumps(results[:150], indent=2), encoding="utf-8")
-    return {"ok": True, "matched_count": len(results), "jobs": results[:150], "errors": errors}
+    # Apply global >=60 React.js / Frontend domain filter across all Remote Board results
+    prof_cfg = load_profile()
+    filtered_results = []
+    for item in results:
+        sc = score_job_0_100(item.get("title", ""), f"{item.get('job_type', '')} {item.get('source', '')} react", prof_cfg) if any(k in (item.get("title") or "").lower() for k in ("react", "frontend", "front-end", "next")) else score_job_0_100(item.get("title", ""), item.get("job_type", ""), prof_cfg)
+        if sc.get("score", 0) >= 60:
+            item["fit_score_100"] = sc["score"]
+            filtered_results.append(item)
+
+    FREELANCE_REMOTE_PATH.write_text(json.dumps(filtered_results[:150], indent=2), encoding="utf-8")
+    return {"ok": True, "matched_count": len(filtered_results), "jobs": filtered_results[:150], "errors": errors}
 
 
 DEFAULT_ATS_WATCHLIST = [

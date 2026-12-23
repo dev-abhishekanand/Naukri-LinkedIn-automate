@@ -38,18 +38,20 @@ DOMAIN_ALLOWLIST = (
     "react", "reactjs", "react.js", "next", "nextjs", "next.js",
     "frontend", "front-end", "front end", "ui developer", "ui engineer", "user interface",
     "javascript", "js developer", "typescript", "ts developer",
-    "mern", "mean", "node", "nodejs", "node.js", "express",
-    "full stack", "full-stack", "fullstack",
+    "mern", "full stack", "full-stack", "fullstack",
     "web developer", "web engineer", "software engineer", "software developer",
     "sde", "product engineer", "application developer",
     "tailwind", "redux", "graphql", "micro frontend", "micro-frontend",
 )
 
 DOMAIN_BLOCKLIST = (
-    "java ", "spring", ".net", "dotnet", "c#", "python", "golang", "php", "ruby",
+    "java ", "spring", ".net", "dotnet", "c#", "python", "django", "flask", "fastapi",
+    "golang", "php", "laravel", "ruby", "angular", "react native",
+    "node.js backend", "backend developer", "backend engineer",
     "android", "ios ", "flutter", "qa ", "testing", "sdet", "devops",
     "sap ", "aem ", "drupal", "wordpress", "shopify", "salesforce",
-    "data engineer", "ml ", "ai/ml", "principal", "staff", "architect", "manager", "director",
+    "data engineer", "data analyst", "data scientist", "ml ", "ai/ml",
+    "principal", "staff", "architect", "manager", "director",
 )
 
 
@@ -81,12 +83,17 @@ def is_exp_allowed(text: str, max_exp: int = 6) -> bool:
 
 
 def score_job(title: str, snippet: str, profile: dict) -> int:
+    if not is_domain_match(title):
+        return 1
     text = f"{title} {snippet}".lower()
+    has_react = any(k in text for k in ("react", "reactjs", "react.js", "next.js", "nextjs"))
+    if not has_react and not any(k in title.lower() for k in ("frontend", "front-end")):
+        return 2
     roles = [r.lower() for r in (profile.get("target_roles") or [])]
     skills = [s.lower() for s in (profile.get("skills") or [])]
 
     role_hit = any(r in title.lower() or any(w in title.lower() for w in r.split() if len(w) > 3) for r in roles)
     matched_skills = sum(1 for s in skills if s in text)
     skill_score = min(2, round((matched_skills / max(1, min(len(skills), 5))) * 2))
-    score = (3 if role_hit else 1) + skill_score
+    score = (3 if (role_hit or has_react) else 1) + skill_score
     return max(1, min(5, score))

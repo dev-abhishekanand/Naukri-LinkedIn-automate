@@ -440,7 +440,7 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
               </div>
             ) : (
               leads
-                .filter((l) => oppFilter === 'All' || (l.opportunity_type || 'Remote Job') === oppFilter)
+                .filter((l) => (l.fit_score || 0) >= 3 && (oppFilter === 'All' || (l.opportunity_type || 'Remote Job') === oppFilter))
                 .slice()
                 .sort((a, b) => (b.fit_score || 0) - (a.fit_score || 0))
                 .map((l: any) => {
