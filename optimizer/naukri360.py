@@ -676,42 +676,51 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             break
                         prev_h = cur_h
 
+                def _safe_goto(target_url: str, wait_ms: int = 3000) -> bool:
+                    for attempt in range(2):
+                        try:
+                            page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+                            page.wait_for_timeout(wait_ms)
+                            return True
+                        except Exception:
+                            page.wait_for_timeout(2500)
+                    return False
+
                 # 1. Naukri Recommended Jobs (Handpicked, Preferences, You might like — full scroll to bottom)
-                page.goto("https://www.naukri.com/mnjuser/recommendedjobs", wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(3500)
-                for tab_name in (None, "Preferences", "You might like"):
-                    if tab_name:
-                        try:
-                            tbtn = page.locator(f"text={tab_name}").first
-                            if tbtn.count() > 0:
-                                tbtn.click()
-                                page.wait_for_timeout(2200)
-                        except Exception:
-                            continue
-                    _scroll_to_bottom()
-                    for card in page.locator("article.jobTuple, .jobTuple").all():
-                        try:
-                            t_el = card.locator(".title, a.title").first
-                            title = t_el.inner_text().strip() if t_el.count() > 0 else ""
-                            link_el = card.locator("a[href*='job-listings']").first
-                            href = (link_el.get_attribute("href") or "") if link_el.count() > 0 else ""
-                            if href.startswith("/"):
-                                href = f"https://www.naukri.com{href}"
-                            if not href:
-                                jid = card.get_attribute("data-job-id") or ""
-                                if jid:
-                                    href = f"https://www.naukri.com/job-listings-{jid}"
-                            snippet = card.inner_text()[:450]
-                            comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .subTitle").first
-                            company = comp_el.inner_text().strip() if comp_el.count() > 0 else ""
-                            if not company:
-                                lines = [ln.strip() for ln in snippet.splitlines() if ln.strip()]
-                                company = lines[1] if len(lines) > 1 else "Company"
-                            if title and href:
-                                src_label = f"Recommended ({tab_name or 'Handpicked'})"
-                                raw_found.append({"title": title, "company": company, "url": href, "source": src_label, "snippet": snippet})
-                        except Exception:
-                            continue
+                if _safe_goto("https://www.naukri.com/mnjuser/recommendedjobs", 3500):
+                    for tab_name in (None, "Preferences", "You might like"):
+                        if tab_name:
+                            try:
+                                tbtn = page.locator(f"text={tab_name}").first
+                                if tbtn.count() > 0:
+                                    tbtn.click()
+                                    page.wait_for_timeout(2200)
+                            except Exception:
+                                continue
+                        _scroll_to_bottom()
+                        for card in page.locator("article.jobTuple, .jobTuple").all():
+                            try:
+                                t_el = card.locator(".title, a.title").first
+                                title = t_el.inner_text().strip() if t_el.count() > 0 else ""
+                                link_el = card.locator("a[href*='job-listings']").first
+                                href = (link_el.get_attribute("href") or "") if link_el.count() > 0 else ""
+                                if href.startswith("/"):
+                                    href = f"https://www.naukri.com{href}"
+                                if not href:
+                                    jid = card.get_attribute("data-job-id") or ""
+                                    if jid:
+                                        href = f"https://www.naukri.com/job-listings-{jid}"
+                                snippet = card.inner_text()[:450]
+                                comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .subTitle").first
+                                company = comp_el.inner_text().strip() if comp_el.count() > 0 else ""
+                                if not company:
+                                    lines = [ln.strip() for ln in snippet.splitlines() if ln.strip()]
+                                    company = lines[1] if len(lines) > 1 else "Company"
+                                if title and href:
+                                    src_label = f"Recommended ({tab_name or 'Handpicked'})"
+                                    raw_found.append({"title": title, "company": company, "url": href, "source": src_label, "snippet": snippet})
+                            except Exception:
+                                continue
 
                 # 2. Multi-page fresh search (pages 1..5, full scroll to bottom) across React/Frontend/TS/JS/UI
                 search_queries = (
@@ -731,12 +740,9 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                         if len(raw_found) >= max_items:
                             break
                         pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
-                        page.goto(
-                            f"https://www.naukri.com/{slug}-jobs{pg_suffix}?k={q.replace(' ', '%20')}&experience=4&jobAge=3",
-                            wait_until="domcontentloaded",
-                            timeout=25000,
-                        )
-                        page.wait_for_timeout(2800)
+                        s_url = f"https://www.naukri.com/{slug}-jobs{pg_suffix}?k={q.replace(' ', '%20')}&experience=4&jobAge=3"
+                        if not _safe_goto(s_url, 2800):
+                            continue
                         _scroll_to_bottom()
                         cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
                         if not cards:
@@ -1439,13 +1445,20 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
     global_companies = _load_global_companies()
-    disc = discover_naukri_jobs_for_profile(profile_id, max_items=450)
+    try:
+        disc = discover_naukri_jobs_for_profile(profile_id, max_items=450)
+    except Exception as exc:
+        log_portal_line("naukri", f"[naukri360:{profile_id}] Discovery error ({exc}); using cached jobs if available.")
+        disc_file = pdir / "discovered_jobs.json"
+        disc = json.loads(disc_file.read_text(encoding="utf-8")) if disc_file.exists() else {"jobs": []}
+
     candidates = [
         j for j in disc.get("jobs", [])
-        if j.get("score", 0) >= 56
+        if j.get("score", 0) >= 60
         and norm_url(j.get("url", "")) not in seen_urls
         and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
     ]
+    log_portal_line("naukri", f"[naukri360:{profile_id}] Discovered {len(disc.get('jobs', []))} >=60 React jobs; {len(candidates)} unseen candidates to check.")
 
     results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0}
     if mode == "discovery_only":
@@ -1525,6 +1538,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                 ctx.close()
 
     apps_path.write_text(json.dumps(apps[-500:], indent=2), encoding="utf-8")
+    log_portal_line("naukri", f"[naukri360:{profile_id}] Summary: applied={results['applied']}, external={results['external']}, manual={results['manual_review']}, low_match={results['skipped_low_match']}, company_dup={results['skipped_company_dup']}")
     return {"ok": True, "profile_id": profile_id, "mode": mode, "target": target, **results}
 
 
