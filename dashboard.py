@@ -1413,19 +1413,33 @@ def analyze_freelance_lead(
     import urllib.request
 
     pf = load_freelance_portfolio()
-    handle_m = re.search(r"@[A-Za-z0-9_]{3,}", raw_text or "")
     email_m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", raw_text or "")
     phone_m = re.search(r"(?:\+?91[\s-]?)?[6-9]\d{9}|\+\d{1,3}[\s-]?\d{7,12}", raw_text or "")
-    url_m = re.search(r"https?://[^\s<>\"'\)\]]+", raw_text or "")
+    all_urls = [u.rstrip(".,;:!?") for u in re.findall(r"https?://[^\s<>\"'\)\]]+", raw_text or "")]
     clean_extra = [u.rstrip(".,;:!?") for u in (extra_urls or []) if u and u.startswith("http")]
-    apply_url = (clean_extra[0] if clean_extra else "") or (url_m.group(0).rstrip(".,;:!?") if url_m else "")
+    # Exclude Telegram channel invite/self-promo links from apply_url so only actual apply/form URLs remain
+    real_apply_urls = [u for u in (clean_extra + all_urls) if "t.me/" not in u.lower() and "telegram.me/" not in u.lower()]
+    apply_url = real_apply_urls[0] if real_apply_urls else ""
     contact_email = email_m.group(0) if email_m else ""
     whatsapp_phone = re.sub(r"[^\d+]", "", phone_m.group(0)) if phone_m else ""
-    found_handle = (client_handle or (handle_m.group(0) if handle_m else "")).strip()
-    if found_handle and found_handle.lower() == channel_name.lower():
+    # Only extract @handle when NOT part of an email address and NOT the channel name itself
+    raw_no_emails = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", " ", raw_text or "")
+    handle_m = re.search(r"(?:^|\s)(@[A-Za-z][A-Za-z0-9_]{3,})", raw_no_emails)
+    found_handle = (client_handle or (handle_m.group(1) if handle_m else "")).strip()
+    if found_handle and (found_handle.lower().lstrip("@") == channel_name.lower().lstrip("@") or found_handle.lower() in ("@gmail", "@yahoo", "@outlook")):
         found_handle = ""
 
     low_all = (raw_text or "").lower()
+    if apply_url and (any(k in low_all for k in ("apply", "link", "form", "career", "register", "click here")) or not (found_handle or contact_email or whatsapp_phone)):
+        primary_action = "apply_link"
+    elif contact_email:
+        primary_action = "email"
+    elif whatsapp_phone:
+        primary_action = "whatsapp"
+    elif found_handle:
+        primary_action = "telegram_dm"
+    else:
+        primary_action = "apply_link" if apply_url else "manual"
     if any(k in low_all for k in ("freelance", "gig", "contract", "budget", "hourly", "project basis", "outsource")) or "freelance" in channel_name.lower() or "outsource" in channel_name.lower():
         opp_type = "Freelance"
     elif any(k in low_all for k in ("onsite", "on-site", "hybrid", "wfo", "bangalore", "bengaluru", "hyderabad", "pune", "mumbai", "noida", "gurugram", "chennai")):
@@ -1505,6 +1519,7 @@ def analyze_freelance_lead(
         "id": f"fl_{int(datetime.now().timestamp() * 1000)}",
         "channel": channel_name,
         "opportunity_type": opp_type,
+        "primary_action": primary_action,
         "stage": "New Lead",
         "client_name": parsed.get("client_name") or found_handle or contact_email or "Client",
         "contact_handle": parsed.get("contact_handle") or found_handle,

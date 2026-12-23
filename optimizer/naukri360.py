@@ -549,11 +549,22 @@ def score_job_0_100(title: str, jd_text: str, profile: dict) -> dict:
     skills = [s.lower() for s in (profile.get("skills") or ["react", "next.js", "typescript", "javascript", "redux", "tailwind", "node.js"])]
     roles = [r.lower() for r in (profile.get("target_roles") or ["react", "frontend", "next.js", "ui", "javascript"])]
 
-    block_kw = ("java ", "spring boot", ".net", "c#", "android", "ios ", "flutter", "sap ", "salesforce", "qa ", "manual testing")
+    block_kw = (
+        "python", "django", "flask", "fastapi", "react native", "node.js backend",
+        "backend developer", "backend engineer", "java ", "spring boot", ".net", "c#",
+        "php", "laravel", "ruby", "golang", "android", "ios ", "flutter",
+        "sap ", "salesforce", "qa ", "manual testing", "data analyst", "data scientist", "devops",
+    )
     if any(b in t_low for b in block_kw):
-        return {"score": 25, "tier": "Reject", "eligible": False, "reason": "Non-frontend primary domain"}
+        return {"score": 25, "tier": "Reject", "eligible": False, "reason": "Non-React/Backend/Mobile primary domain"}
 
-    role_hit = any(tok in t_low for r in roles for tok in r.split() if len(tok) > 2) or any(k in t_low for k in ("react", "frontend", "front-end", "next.js", "ui ", "javascript", "typescript"))
+    has_react = any(r_kw in jd_low for r_kw in ("react", "reactjs", "react.js", "next.js", "nextjs"))
+    if not has_react:
+        return {"score": 30, "tier": "Reject", "eligible": False, "reason": "Missing React.js / Next.js requirement"}
+
+    role_hit = any(k in t_low for k in ("react", "frontend", "front-end", "next.js", "nextjs", "ui ", "javascript", "typescript", "mern", "web developer", "software engineer"))
+    if not role_hit:
+        return {"score": 35, "tier": "Reject", "eligible": False, "reason": "Job title not in React/Frontend domain"}
     matched = [s for s in skills if s in jd_low]
     is_snippet = len(jd_text or "") <= 450
     score = (56 if is_snippet else 45) if role_hit else 25
@@ -759,8 +770,9 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
         unique_jobs.append({**j, **scored})
 
     unique_jobs.sort(key=lambda x: x["score"], reverse=True)
-    eligible = [x for x in unique_jobs if x["eligible"]]
-    manual_rev = [x for x in unique_jobs if 60 <= x["score"] < int(prof.get("match_threshold") or 70)]
+    kept_jobs = [x for x in unique_jobs if x["score"] >= 60]
+    eligible = [x for x in kept_jobs if x["eligible"]]
+    manual_rev = [x for x in kept_jobs if 60 <= x["score"] < int(prof.get("match_threshold") or 70)]
     rejected = [x for x in unique_jobs if x["score"] < 60]
 
     payload = {
@@ -773,7 +785,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
             "manual_review": len(manual_rev),
             "rejected": len(rejected),
         },
-        "jobs": unique_jobs[:350],
+        "jobs": kept_jobs[:350],
     }
     disc_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return {"ok": True, **payload}

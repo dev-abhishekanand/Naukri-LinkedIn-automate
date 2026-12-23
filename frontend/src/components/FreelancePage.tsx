@@ -29,6 +29,7 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
   const [tab, setTab] = useState<'leads' | 'remote' | 'tasks' | 'portfolio' | 'telegram'>('leads');
   const [smartPicks, setSmartPicks] = useState<any[]>([]);
   const [smartLoading, setSmartLoading] = useState(false);
+  const [expandedOutreach, setExpandedOutreach] = useState<Record<string, boolean>>({});
   const [oppFilter, setOppFilter] = useState<'All' | 'Freelance' | 'Remote Job' | 'Onsite / Hybrid'>('All');
   const [remoteScanning, setRemoteScanning] = useState(false);
   const [rawPost, setRawPost] = useState('');
@@ -440,13 +441,19 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
             ) : (
               leads
                 .filter((l) => oppFilter === 'All' || (l.opportunity_type || 'Remote Job') === oppFilter)
-                .map((l) => (
+                .slice()
+                .sort((a, b) => (b.fit_score || 0) - (a.fit_score || 0))
+                .map((l: any) => {
+                  const hasRealHandle = l.contact_handle && l.contact_handle.startsWith('@');
+                  const pAct = l.primary_action || (l.apply_url ? 'apply_link' : l.contact_email ? 'email' : l.whatsapp_phone ? 'whatsapp' : hasRealHandle ? 'telegram_dm' : 'manual');
+                  const showMore = !!expandedOutreach[l.id];
+                  return (
                 <div key={l.id} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-sm text-white">{l.project_title}</span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${l.fit_score >= 5 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/15 text-sky-300'}`}>
                           {l.fit_score}/5 ★
                         </span>
                         {l.opportunity_type && (
@@ -458,7 +465,7 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                       </div>
                       <div className="text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
                         <span>Client: <span className="text-slate-200">{l.client_name}</span></span>
-                        {l.contact_handle && <span className="text-sky-300">{l.contact_handle}</span>}
+                        {hasRealHandle && <span className="text-sky-300">{l.contact_handle}</span>}
                         {l.contact_email && <span className="text-indigo-300">{l.contact_email}</span>}
                         {l.whatsapp_phone && <span className="text-emerald-300">{l.whatsapp_phone}</span>}
                         {l.budget_hint && <span>· Budget: {l.budget_hint}</span>}
@@ -488,74 +495,87 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                     </div>
                   )}
 
-                  <div className="bg-slate-950 p-3 rounded-lg border border-white/5 space-y-1.5">
-                    <div className="flex items-center justify-between font-semibold text-sky-300">
-                      <span>Telegram DM Pitch (Fast Reply)</span>
-                      <div className="flex gap-1.5">
-                        <button onClick={() => copyText('Telegram DM', l.telegram_dm)} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">
-                          Copy DM
-                        </button>
-                        {l.contact_handle.startsWith('@') && (
+                  {/* Primary Action First (based on deep message analysis) */}
+                  <div className="bg-slate-950 p-3 rounded-lg border border-emerald-500/20 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pAct === 'apply_link' && l.apply_url && (
+                        <a href={l.apply_url} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+                          Apply via Direct Link ↗
+                        </a>
+                      )}
+                      {pAct === 'email' && l.contact_email && (
+                        <>
+                          <a
+                            href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(l.contact_email)}&su=${encodeURIComponent(l.email_subject || '')}&body=${encodeURIComponent(l.email_body || '')}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
+                          >
+                            Email {l.contact_email} ↗
+                          </a>
+                          <button onClick={() => copyText('Email Pitch', `Subject: ${l.email_subject}\n\n${l.email_body}`)} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
+                            Copy Email Pitch
+                          </button>
+                        </>
+                      )}
+                      {pAct === 'whatsapp' && l.whatsapp_phone && (
+                        <>
+                          <a
+                            href={`https://wa.me/${l.whatsapp_phone.replace(/\D/g, '')}?text=${encodeURIComponent(l.telegram_dm || '')}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                          >
+                            WhatsApp {l.whatsapp_phone} ↗
+                          </a>
+                          <button onClick={() => copyText('WhatsApp Message', l.telegram_dm)} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
+                            Copy Message
+                          </button>
+                        </>
+                      )}
+                      {pAct === 'telegram_dm' && hasRealHandle && (
+                        <>
                           <a
                             href={`https://t.me/${l.contact_handle.slice(1)}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white"
+                            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold"
                           >
-                            Message on Telegram ↗
+                            DM {l.contact_handle} on Telegram ↗
                           </a>
-                        )}
-                      </div>
+                          <button onClick={() => copyText('Telegram DM', l.telegram_dm)} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">
+                            Copy DM Message
+                          </button>
+                        </>
+                      )}
+                      {l.telegram_post_url && (
+                        <a href={l.telegram_post_url} target="_blank" rel="noreferrer" className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300">
+                          Source Post ↗
+                        </a>
+                      )}
                     </div>
-                    <div className="text-slate-300 whitespace-pre-wrap">{l.telegram_dm}</div>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedOutreach((prev) => ({ ...prev, [l.id]: !showMore }))}
+                      className="text-[11px] text-slate-400 hover:text-white"
+                    >
+                      {showMore ? 'Hide Details ▾' : 'Pitch Text & Follow-Up ▸'}
+                    </button>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    {l.apply_url && (
-                      <a href={l.apply_url} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
-                        Open Apply Link ↗
-                      </a>
-                    )}
-                    {l.contact_email && (
-                      <a
-                        href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(l.contact_email)}&su=${encodeURIComponent(l.email_subject || '')}&body=${encodeURIComponent(l.email_body || '')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold"
-                      >
-                        Email {l.contact_email} ↗
-                      </a>
-                    )}
-                    {l.whatsapp_phone && (
-                      <a
-                        href={`https://wa.me/${l.whatsapp_phone.replace(/\D/g, '')}?text=${encodeURIComponent(l.telegram_dm || '')}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold"
-                      >
-                        WhatsApp ↗
-                      </a>
-                    )}
-                    {l.telegram_post_url && (
-                      <a href={l.telegram_post_url} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300">
-                        Telegram Post ↗
-                      </a>
-                    )}
-                    <button
-                      onClick={() => copyText('Email Pitch', `Subject: ${l.email_subject}\n\n${l.email_body}`)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700"
-                    >
-                      Copy Email Pitch
-                    </button>
-                    <button
-                      onClick={() => copyText('Follow-up DM', l.followup_dm)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700"
-                    >
-                      Copy 24h Follow-Up
-                    </button>
-                  </div>
+                  {showMore && (
+                    <div className="bg-slate-950/70 p-3 rounded-lg border border-white/5 space-y-2">
+                      <div className="text-slate-300 whitespace-pre-wrap">{l.telegram_dm || l.email_body}</div>
+                      <div className="flex flex-wrap gap-2">
+                        <button onClick={() => copyText('DM Pitch', l.telegram_dm)} className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">Copy DM</button>
+                        <button onClick={() => copyText('Email Pitch', `Subject: ${l.email_subject}\n\n${l.email_body}`)} className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">Copy Email</button>
+                        <button onClick={() => copyText('Follow-up DM', l.followup_dm)} className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">Copy 24h Follow-Up</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))
+                  );
+                })
             )}
           </div>
         </div>
@@ -579,13 +599,24 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
             </button>
           </div>
           <div className="space-y-2">
-            {remoteJobs.map((j) => (
+            {remoteJobs
+              .slice()
+              .sort((a, b) => {
+                const sc = (x: any) => (/react|next\.?js|typescript|frontend/i.test(`${x.title} ${x.job_type}`) ? 5 : 3);
+                return sc(b) - sc(a);
+              })
+              .map((j) => !isHidden(`rem_${j.id}`) && (
               <div key={j.id} className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-white/10 rounded-xl p-3">
                 <div>
-                  <div className="font-semibold text-white">{j.company} — {j.title}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-white">{j.company} — {j.title}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                      {/react|next\.?js|typescript|frontend/i.test(`${j.title} ${j.job_type}`) ? '5/5 ★' : '3/5 ★'}
+                    </span>
+                  </div>
                   <div className="text-slate-400">{j.source} · {j.job_type} · {j.location} {j.posted_at ? `· ${j.posted_at}` : ''}</div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <button
                     disabled={analyzing}
                     onClick={() => buildApproachForRemote(j)}
@@ -596,6 +627,7 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
                   <a href={j.url} target="_blank" rel="noreferrer" className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">
                     Open ↗
                   </a>
+                  <DeleteBtn onClick={() => hide(`rem_${j.id}`)} title="Hide remote job" />
                 </div>
               </div>
             ))}
