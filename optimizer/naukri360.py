@@ -543,11 +543,25 @@ def add_naukri_profile(payload: dict) -> list[dict]:
     return items
 
 
+SKILL_ALIAS_GROUPS = {
+    "React.js": ("react", "reactjs", "react.js", "react 18", "react 19", "react hooks"),
+    "Next.js": ("next.js", "nextjs", "next js", "app router", "ssr"),
+    "TypeScript": ("typescript", " ts ", "ts/", "/ts", "type script"),
+    "JavaScript": ("javascript", "es6", "es6+", "ecmascript", " js ", "js/", "/js"),
+    "Redux / State": ("redux", "redux toolkit", "rtk", "zustand", "context api"),
+    "TanStack Query": ("tanstack", "react query", "react-query"),
+    "Tailwind / UI": ("tailwind", "tailwindcss", "tailwind css", "material ui", "mui", "chakra", "shadcn", "bootstrap", "styled-components"),
+    "HTML5 / CSS3": ("html5", "html", "css3", "css", "scss", "sass", "responsive"),
+    "REST / GraphQL / WS": ("rest api", "restful", "graphql", "apollo", "axios", "websocket", "websockets"),
+    "Testing": ("jest", "react testing library", "rtl", "vitest", "cypress", "playwright"),
+    "Node.js / MERN": ("node.js", "nodejs", "express", "mern"),
+    "Git / Perf": ("git", "github", "vite", "webpack", "ci/cd", "core web vitals", "lighthouse"),
+}
+
+
 def score_job_0_100(title: str, jd_text: str, profile: dict) -> dict:
     t_low = (title or "").lower()
-    jd_low = f"{title} {jd_text}".lower()
-    skills = [s.lower() for s in (profile.get("skills") or ["react", "next.js", "typescript", "javascript", "redux", "tailwind", "node.js"])]
-    roles = [r.lower() for r in (profile.get("target_roles") or ["react", "frontend", "next.js", "ui", "javascript"])]
+    jd_low = f" {title} {jd_text} ".lower()
 
     block_kw = (
         "python", "django", "flask", "fastapi", "react native", "node.js backend",
@@ -565,12 +579,15 @@ def score_job_0_100(title: str, jd_text: str, profile: dict) -> dict:
     role_hit = any(k in t_low for k in ("react", "frontend", "front-end", "next.js", "nextjs", "ui ", "javascript", "typescript", "mern", "web developer", "software engineer"))
     if not role_hit:
         return {"score": 35, "tier": "Reject", "eligible": False, "reason": "Job title not in React/Frontend domain"}
-    matched = [s for s in skills if s in jd_low]
-    is_snippet = len(jd_text or "") <= 450
-    score = (56 if is_snippet else 45) if role_hit else 25
-    score += min(45, len(matched) * 7)
-    if "remote" in jd_low or "india" in jd_low:
-        score += 5
+
+    matched = [
+        label for label, aliases in SKILL_ALIAS_GROUPS.items()
+        if any(al in jd_low for al in aliases)
+    ]
+    # Consistent base score (54) across card snippets & full JDs so eligible roles don't drop on full JD open
+    score = 54 + min(42, len(matched) * 6)
+    if "remote" in jd_low or "india" in jd_low or "frontend" in jd_low:
+        score += 4
     score = min(100, score)
 
     if score >= 90:
@@ -1469,9 +1486,11 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
             ctx = launch_context(p, sess, headless=False)
             page = ctx.new_page()
             try:
-                for job in candidates:
-                    if applied_today + results["applied"] >= target:
-                        break
+                idx = 0
+                extra_added = 0
+                while idx < len(candidates) and (applied_today + results["applied"] < target):
+                    job = candidates[idx]
+                    idx += 1
                     ck = _norm_company(job.get("company", ""))
                     if ck and ck in global_companies:
                         results["skipped_company_dup"] += 1
@@ -1482,6 +1501,25 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                     try:
                         page.goto(url, wait_until="domcontentloaded", timeout=25000)
                         page.wait_for_timeout(2000)
+
+                        # Harvest "Jobs you might be interested in / Similar jobs" links on the opened page
+                        if extra_added < 40:
+                            try:
+                                for sim_a in page.locator("a[href*='job-listings']").all()[:15]:
+                                    shref = sim_a.get_attribute("href") or ""
+                                    if shref.startswith("/"):
+                                        shref = f"https://www.naukri.com{shref}"
+                                    stitle = (sim_a.inner_text() or "").strip()
+                                    s_nu = norm_url(shref)
+                                    if shref and stitle and s_nu not in seen_urls:
+                                        sim_sc = score_job_0_100(stitle, stitle, prof)
+                                        if sim_sc["score"] >= 60:
+                                            seen_urls.add(s_nu)
+                                            candidates.append({"title": stitle, "company": "Similar Job", "url": shref, "snippet": stitle, **sim_sc})
+                                            extra_added += 1
+                            except Exception:
+                                pass
+
                         jd_el = page.locator(".styles_JDC__dang-inner-html__h0K4t, .job-desc, section.job-desc").first
                         full_jd = jd_el.inner_text() if jd_el.count() > 0 else job.get("snippet", "")
                         scored = score_job_0_100(job["title"], full_jd, prof)

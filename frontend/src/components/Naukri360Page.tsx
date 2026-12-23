@@ -14,6 +14,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
   const [selectedPid, setSelectedPid] = useState('default');
   const [busyAction, setBusyAction] = useState<string>('');
   const [actionMsg, setActionMsg] = useState('');
+  const [appFilter, setAppFilter] = useState<'all' | 'applied' | 'external_apply' | 'manual_review'>('all');
 
   // Full multi-profile onboarding form state
   const [newName, setNewName] = useState('');
@@ -530,6 +531,65 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
               </div>
             );
           })()}
+
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-semibold text-sm text-white">
+                Applications Sheet — {profiles.find((p) => p.id === selectedPid)?.name || selectedPid} ({(telemetry?.recent_apps || []).length})
+              </div>
+              <div className="flex gap-1 text-[11px]">
+                {(['all', 'applied', 'external_apply', 'manual_review'] as const).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setAppFilter(st)}
+                    className={`px-2.5 py-1 rounded-lg capitalize ${appFilter === st ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                  >
+                    {st.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(telemetry?.recent_apps || []).filter((a: any) => appFilter === 'all' || a.status === appFilter).length === 0 ? (
+              <div className="text-slate-500 py-3">No records in this filter for profile &quot;{selectedPid}&quot;.</div>
+            ) : (
+              <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400 border-b border-white/10">
+                    <tr>
+                      <th className="py-1.5 pr-3">Date</th>
+                      <th className="py-1.5 pr-3">Company — Role</th>
+                      <th className="py-1.5 pr-3">Score</th>
+                      <th className="py-1.5 pr-3">Status</th>
+                      <th className="py-1.5 text-right"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {(telemetry?.recent_apps || [])
+                      .filter((a: any) => appFilter === 'all' || a.status === appFilter)
+                      .map((a: any, idx: number) => (
+                        <tr key={idx}>
+                          <td className="py-2 pr-3 text-slate-400 whitespace-nowrap">{a.date}</td>
+                          <td className="py-2 pr-3">
+                            <a href={a.url} target="_blank" rel="noreferrer" className="text-sky-300 hover:underline font-medium">
+                              {a.company} — {a.title} ↗
+                            </a>
+                          </td>
+                          <td className="py-2 pr-3 text-emerald-300 font-semibold">{a.score}/100</td>
+                          <td className="py-2 pr-3">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${a.status === 'applied' ? 'bg-emerald-500/20 text-emerald-300' : a.status === 'external_apply' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-300'}`}>
+                              {a.status}
+                            </span>
+                          </td>
+                          <td className="py-2 text-right">
+                            <DeleteBtn onClick={() => callJson('/api/naukri360/apps/delete', { profile_id: selectedPid, url: a.url }, 'del_app')} title="Delete record" />
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           <div className="space-y-2">
             {(discovery.jobs || []).map((j: any, i: number) => (

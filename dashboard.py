@@ -3157,6 +3157,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
             return
 
+        if path == "/api/naukri360/apps/delete":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw)
+            pid = payload.get("profile_id", "default")
+            target_url = payload.get("url", "")
+            apps_f = get_profile_storage_dir(pid) / "applications.json"
+            if apps_f.exists():
+                items = [a for a in json.loads(apps_f.read_text(encoding="utf-8")) if a.get("url") != target_url]
+                apps_f.write_text(json.dumps(items, indent=2), encoding="utf-8")
+            self._send_json({"ok": True})
+            return
+
         if path == "/api/naukri360/discover/remove":
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
