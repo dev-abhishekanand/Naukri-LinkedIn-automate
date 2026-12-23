@@ -667,7 +667,7 @@ def tailor_resume_for_job(profile_id: str, job_title: str, company: str, jd_text
     }
 
 
-def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int = 450) -> dict:
+def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int = 1200) -> dict:
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
     from .storage import job_key, norm_url
@@ -739,7 +739,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             except Exception:
                                 continue
 
-                # 2. Multi-page fresh search (pages 1..5, full scroll to bottom) across React/Frontend/TS/JS/UI
+                # 2. Broadened 16-query multi-page search (3d first, then 7d fallback up to max_items=1200)
                 search_queries = (
                     ("react-developer", "react developer"),
                     ("frontend-developer", "frontend developer"),
@@ -749,34 +749,46 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                     ("javascript-developer", "javascript developer"),
                     ("ui-developer", "ui developer"),
                     ("frontend-engineer", "frontend engineer"),
+                    ("mern-stack-developer", "mern stack developer"),
+                    ("full-stack-javascript-developer", "full stack javascript developer"),
+                    ("react-redux-developer", "react redux developer"),
+                    ("senior-frontend-developer", "senior frontend developer"),
+                    ("senior-react-developer", "senior react developer"),
+                    ("software-engineer-frontend", "software engineer frontend"),
+                    ("ui-engineer", "ui engineer"),
+                    ("web-developer-react", "web developer react"),
                 )
-                for slug, q in search_queries:
+                for age_days, page_limit in ((3, 5), (7, 8)):
                     if len(raw_found) >= max_items:
                         break
-                    for pg_num in range(1, 6):
+                    queries_for_pass = search_queries if age_days == 3 else search_queries[:8]
+                    for slug, q in queries_for_pass:
                         if len(raw_found) >= max_items:
                             break
-                        pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
-                        s_url = f"https://www.naukri.com/{slug}-jobs{pg_suffix}?k={q.replace(' ', '%20')}&experience=4&jobAge=3"
-                        if not _safe_goto(s_url, 2800):
-                            continue
-                        _scroll_to_bottom()
-                        cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
-                        if not cards:
-                            break
-                        for card in cards:
-                            try:
-                                t_el = card.locator("a.title, a.jobTitle, .row1 a").first
-                                title = t_el.inner_text().strip() if t_el.count() > 0 else ""
-                                href = (t_el.get_attribute("href") or "") if t_el.count() > 0 else ""
-                                if href.startswith("/"):
-                                    href = f"https://www.naukri.com{href}"
-                                comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
-                                company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
-                                if title and href:
-                                    raw_found.append({"title": title, "company": company, "url": href, "source": f"Search p{pg_num} ({slug})", "snippet": card.inner_text()[:450]})
-                            except Exception:
+                        for pg_num in range(1, page_limit + 1):
+                            if len(raw_found) >= max_items:
+                                break
+                            pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
+                            s_url = f"https://www.naukri.com/{slug}-jobs{pg_suffix}?k={q.replace(' ', '%20')}&experience=4&jobAge={age_days}"
+                            if not _safe_goto(s_url, 2400):
                                 continue
+                            _scroll_to_bottom()
+                            cards = page.locator(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]").all()
+                            if not cards:
+                                break
+                            for card in cards:
+                                try:
+                                    t_el = card.locator("a.title, a.jobTitle, .row1 a").first
+                                    title = t_el.inner_text().strip() if t_el.count() > 0 else ""
+                                    href = (t_el.get_attribute("href") or "") if t_el.count() > 0 else ""
+                                    if href.startswith("/"):
+                                        href = f"https://www.naukri.com{href}"
+                                    comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
+                                    company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
+                                    if title and href:
+                                        raw_found.append({"title": title, "company": company, "url": href, "source": f"Search {age_days}d p{pg_num} ({slug})", "snippet": card.inner_text()[:450]})
+                                except Exception:
+                                    continue
             finally:
                 ctx.close()
 
@@ -1463,7 +1475,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
 
     global_companies = _load_global_companies()
     try:
-        disc = discover_naukri_jobs_for_profile(profile_id, max_items=450)
+        disc = discover_naukri_jobs_for_profile(profile_id, max_items=1200)
     except Exception as exc:
         log_portal_line("naukri", f"[naukri360:{profile_id}] Discovery error ({exc}); using cached jobs if available.")
         disc_file = pdir / "discovered_jobs.json"
@@ -1503,7 +1515,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                         page.wait_for_timeout(2000)
 
                         # Harvest "Jobs you might be interested in / Similar jobs" links on the opened page
-                        if extra_added < 40:
+                        if extra_added < 80:
                             try:
                                 for sim_a in page.locator("a[href*='job-listings']").all()[:15]:
                                     shref = sim_a.get_attribute("href") or ""

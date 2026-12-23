@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { JobItem, PORTAL_META, PortalKey, StatusData, TrackerRow, WorkspaceTab } from '../types';
 import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
@@ -57,6 +57,12 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
   logsEndRef,
 }) => {
   const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards(`ws_${p}`);
+  const [naukriProfileFilter, setNaukriProfileFilter] = useState<'all' | 'primary' | 'secondary'>('all');
+  const matchesProfileFilter = (text: string) => {
+    if (p !== 'naukri' || naukriProfileFilter === 'all') return true;
+    const isSec = /\[abhishek_anand\]/i.test(text || '');
+    return naukriProfileFilter === 'secondary' ? isSec : !isSec;
+  };
   return (
   <>
     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -64,7 +70,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
         <div className="flex items-center gap-2.5">
           <h1 className="text-xl font-semibold">{PORTAL_META[p].name} Workspace</h1>
           <span className={`text-xs px-2.5 py-0.5 rounded-full border ${PORTAL_META[p].badge}`}>
-            {d.appliedToday} / {maxApply} Today
+            {d.appliedToday} / {p === 'naukri' ? 60 : maxApply} Today
           </span>
         </div>
         <p className="text-xs text-slate-400 mt-0.5">
@@ -189,7 +195,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
       <div className="flex flex-wrap border-b border-white/10 bg-slate-950/50 px-3 pt-2 gap-1 text-xs">
         {[
           { id: 'manual', label: p === 'linkedin' ? `Apply Yourself (${d.manual.length})` : `Manual Apply (${d.manual.length})` },
-          ...(p === 'naukri' ? [{ id: 'external', label: `External Apply (${status?.naukri_external_jobs?.length ?? 0})` }] : []),
+          ...(p === 'naukri' ? [{ id: 'external', label: `Apply on Company Site (${status?.naukri_external_jobs?.length ?? 0})` }] : []),
           { id: 'applied', label: `Applied Log (${d.applied.length})` },
           { id: 'tracker', label: 'Daily Tracker' },
           { id: 'logs', label: 'Live Logs' },
@@ -291,8 +297,22 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
 
         {wsTab === 'external' && p === 'naukri' && (
           <div className="space-y-2.5">
-            {(status?.naukri_external_jobs?.length ?? 0) > 0 ? (
-              status?.naukri_external_jobs?.map((job) => (
+            <div className="flex items-center justify-between gap-2 pb-1">
+              <div className="text-xs text-slate-400">Jobs redirecting to external company career sites (direct apply links):</div>
+              <div className="flex gap-1 text-[11px]">
+                {(['all', 'primary', 'secondary'] as const).map((pf) => (
+                  <button
+                    key={pf}
+                    onClick={() => setNaukriProfileFilter(pf)}
+                    className={`px-2.5 py-1 rounded-lg capitalize ${naukriProfileFilter === pf ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                  >
+                    {pf === 'all' ? 'All Profiles' : pf}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {(status?.naukri_external_jobs?.filter((j) => matchesProfileFilter(j.reason || ''))?.length ?? 0) > 0 ? (
+              status?.naukri_external_jobs?.filter((j) => matchesProfileFilter(j.reason || ''))?.map((job) => (
                 <div
                   key={job.url}
                   className="flex items-center justify-between gap-3 p-3 rounded-lg bg-slate-950 border border-amber-500/20"
@@ -320,7 +340,7 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
                       rel="noreferrer"
                       className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs"
                     >
-                      Apply Yourself ↗
+                      Apply on Company Site ↗
                     </a>
                     <button
                       onClick={() => openPitchForJob(job)}
@@ -346,8 +366,24 @@ export const PortalWorkspace: React.FC<PortalWorkspaceProps> = ({
 
         {wsTab === 'applied' && (
           <div className="space-y-2">
-            {d.applied.length ? (
-              d.applied.map((job, i) => (
+            {p === 'naukri' && (
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <div className="text-xs text-slate-400">Filter by Naukri profile:</div>
+                <div className="flex gap-1 text-[11px]">
+                  {(['all', 'primary', 'secondary'] as const).map((pf) => (
+                    <button
+                      key={pf}
+                      onClick={() => setNaukriProfileFilter(pf)}
+                      className={`px-2.5 py-1 rounded-lg capitalize ${naukriProfileFilter === pf ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:text-white'}`}
+                    >
+                      {pf === 'all' ? 'All Profiles' : pf}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {d.applied.filter((job) => matchesProfileFilter(job.company || '')).length ? (
+              d.applied.filter((job) => matchesProfileFilter(job.company || '')).map((job, i) => (
                 <div key={i} className="p-3 rounded-lg bg-slate-950 border border-white/5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <a
