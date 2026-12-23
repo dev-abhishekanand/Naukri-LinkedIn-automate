@@ -36,14 +36,19 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
 }) => {
   const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('overview');
   const [logsOpen, setLogsOpen] = useState(false);
+  const [funnelOpen, setFunnelOpen] = useState(false);
+  const [showMorePortals, setShowMorePortals] = useState(false);
+  const pendingInterviews = (status?.interviews || []).filter((i) => i.status === 'Upcoming' || i.status === 'Pending').length;
+  const naukriExtCount = status?.naukri_external_jobs?.length ?? 0;
+  const linkedinManualCount = status?.linkedin_manual_jobs?.length ?? 0;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Overview &amp; Daily Flow</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Today&apos;s Action Center</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Focus on high-ROI actions first, track portal progress, and monitor your funnel.
+            Start with Step 1 → Step 3 below. Analytics and raw logs stay collapsed until you need them.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -158,8 +163,59 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {(['naukri', 'linkedin', 'instahyre', 'hirist'] as PortalKey[]).filter((p) => !isHidden(`portal_${p}`)).map((p) => {
+      {/* Human-First 3-Step Daily Checklist */}
+      {!isHidden('priority_steps') && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex flex-col justify-between gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Step 1 · Respond First</span>
+              <DeleteBtn onClick={() => hide('priority_steps')} title="Hide 3-step strip" />
+            </div>
+            <div>
+              <div className="text-lg font-bold text-white">{pendingInterviews} Interviews / Replies Due</div>
+              <div className="text-slate-400 mt-0.5">Concrete recruiter replies, assessments &amp; invites.</div>
+            </div>
+            <button onClick={() => onNavigate('interviews')} className="h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+              Open Interviews →
+            </button>
+          </div>
+
+          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex flex-col justify-between gap-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Step 2 · Apply Yourself</span>
+            <div>
+              <div className="text-lg font-bold text-white">{naukriExtCount + linkedinManualCount} Jobs Need Your Click</div>
+              <div className="text-slate-400 mt-0.5">LinkedIn ({linkedinManualCount}) · Naukri External ({naukriExtCount})</div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={() => onOpenPortal('linkedin')} className="flex-1 h-8 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold">
+                LinkedIn ({linkedinManualCount})
+              </button>
+              <button onClick={() => onOpenPortal('naukri')} className="flex-1 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-amber-300 font-semibold">
+                Naukri ({naukriExtCount})
+              </button>
+            </div>
+          </div>
+
+          <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-4 flex flex-col justify-between gap-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Step 3 · Auto-Apply Engines</span>
+            <div>
+              <div className="text-lg font-bold text-white">{totalToday} Auto-Applied Today</div>
+              <div className="text-slate-400 mt-0.5">Naukri 360 (60+30) &amp; LinkedIn (25/day) pipelines.</div>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={() => onNavigate('naukri360')} className="flex-1 h-8 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">
+                Open Naukri 360 →
+              </button>
+              <button disabled={isRunning} onClick={() => post('/api/run')} className="px-3 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50">
+                Run All
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {(['naukri', 'linkedin'] as PortalKey[]).filter((p) => !isHidden(`portal_${p}`)).map((p) => {
           const d = getPortalData(p);
           const connected = status?.sessions?.[p];
           return (
@@ -218,20 +274,51 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         })}
       </div>
 
-      {status?.funnel_analytics && (
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold">Conversion Funnel &amp; Portal ROI</h2>
-              <p className="text-[11px] text-slate-400">
-                End-to-end conversion across applications, replies, assessments, interviews, and offers.
-              </p>
-            </div>
-            <div className="text-xs text-slate-300">
-              Reply Rate: <strong className="text-sky-400">{status.funnel_analytics.reply_rate}%</strong> · Interview Rate:{' '}
-              <strong className="text-emerald-400">{status.funnel_analytics.interview_rate}%</strong>
-            </div>
+      <div>
+        <button
+          type="button"
+          onClick={() => setShowMorePortals(!showMorePortals)}
+          className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5"
+        >
+          <span>{showMorePortals ? '▾' : '▸'} Secondary Portals (Instahyre &amp; Hirist)</span>
+        </button>
+        {showMorePortals && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+            {(['instahyre', 'hirist'] as PortalKey[]).filter((p) => !isHidden(`portal_${p}`)).map((p) => {
+              const d = getPortalData(p);
+              const connected = status?.sessions?.[p];
+              return (
+                <div key={p} className="bg-slate-900/50 border border-white/10 rounded-xl p-3.5 flex items-center justify-between gap-3 text-xs">
+                  <div>
+                    <span className={`font-semibold ${PORTAL_META[p].accent}`}>{PORTAL_META[p].name}</span>
+                    <span className="text-slate-400 ml-2">{connected ? 'Connected' : 'Login needed'} · Today: {d.appliedToday}/25</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button onClick={() => onOpenPortal(p)} className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10">Open</button>
+                    <button disabled={isRunning} onClick={() => runPortalApply(p)} className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50">Apply</button>
+                    <DeleteBtn onClick={() => hide(`portal_${p}`)} title={`Hide ${PORTAL_META[p].name}`} />
+                  </div>
+                </div>
+              );
+            })}
           </div>
+        )}
+      </div>
+
+      {status?.funnel_analytics && (
+        <div className="bg-slate-900/70 border border-white/10 rounded-xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setFunnelOpen(!funnelOpen)}
+            className="w-full px-4 py-3 flex items-center justify-between text-xs hover:bg-white/[0.02]"
+          >
+            <span className="font-semibold text-slate-300">
+              {funnelOpen ? '▾' : '▸'} Conversion Funnel &amp; Analytics (Reply: {status.funnel_analytics.reply_rate}% · Interview: {status.funnel_analytics.interview_rate}%)
+            </span>
+            <span className="text-[11px] text-slate-400">Total Pipeline: {status.funnel_analytics.total}</span>
+          </button>
+          {funnelOpen && (
+          <div className="p-4 pt-0 space-y-3">
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 text-xs">
             {[
               { label: 'Total Pipeline', val: status.funnel_analytics.total, cls: 'text-slate-100' },
@@ -266,6 +353,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <span><strong className="text-rose-300">Rejection &amp; Ghosting Pattern:</strong> {status.rejection_insights.takeaway}</span>
               <span className="text-[11px] text-slate-400">14d+ Silent: {status.rejection_insights.ghosted_count} · Rejected: {status.rejection_insights.rejected_count}</span>
             </div>
+          )}
+          </div>
           )}
         </div>
       )}

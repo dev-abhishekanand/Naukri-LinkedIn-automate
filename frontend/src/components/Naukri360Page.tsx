@@ -10,7 +10,7 @@ interface Naukri360PageProps {
 
 export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh }) => {
   const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('naukri360');
-  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles'>('audit');
+  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles'>('discovery');
   const [selectedPid, setSelectedPid] = useState('default');
   const [busyAction, setBusyAction] = useState<string>('');
   const [actionMsg, setActionMsg] = useState('');
@@ -204,10 +204,10 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
           </select>
           <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
             {[
-              { id: 'audit', label: 'Profile Audit & Overhaul' },
-              { id: 'sim', label: 'Resdex Sim & Research' },
-              { id: 'discovery', label: '30/Day Discovery & Apply' },
-              { id: 'profiles', label: `Profiles (${profiles.length})` },
+              { id: 'discovery', label: '1 · Auto-Apply & Resumes' },
+              { id: 'audit', label: '2 · Overhaul & Audit (13)' },
+              { id: 'sim', label: '3 · Resdex Sim' },
+              { id: 'profiles', label: `4 · Profiles (${profiles.length})` },
             ].map((t) => (
               <button
                 key={t.id}
