@@ -483,29 +483,49 @@ def _fallback_classify_interview_email(subject: str, sender_name: str, sender_em
 
     combined = f"{subject}\n{body}"
     low = combined.lower()
+    subj_low = (subject or "").lower()
     sender_low = f"{sender_name} {sender_email}".lower()
 
-    noise_senders = ("noreply@medium.com", "quora.com", "zomato", "swiggy", "amazon", "flipkart", "bookmyshow")
-    if any(n in sender_low for n in noise_senders) and "interview" not in low and "assessment" not in low:
+    # Stage 1: Hard-drop automated receipts, job alerts, newsletters, marketing, and finance spam
+    noise_phrases = (
+        "application successful", "your application was sent", "application submitted",
+        "thank you for applying", "thanks for applying", "we received your application",
+        "application has been viewed", "job alert", "jobs for you", "recommended jobs",
+        "similar jobs", "mutual fund", "nfo ", "unsubscribe", "newsletter", "webinar",
+        "upgrade encryption", "special offer", "invoice", "otp is", "verification code",
+    )
+    if any(p in low for p in noise_phrases):
         return None
 
     meet_m = re.search(r"https?://(?:meet\.google\.com|[\w.-]*zoom\.us|teams\.microsoft\.com|calendly\.com)/[^\s<>\"'\)\]]+", combined, re.I)
-    assess_m = re.search(r"https?://(?:[\w.-]*(?:hackerrank|codility|mettl|testgorilla|coderpad|qualified|hirevue|glider|imocha|assessments?)\.(?:com|io|in)|[^\s]*assessment[^\s]*)/?[^\s<>\"'\)\]]*", combined, re.I)
+    assess_m = re.search(r"https?://(?:[\w.-]*(?:hackerrank|codility|mettl|testgorilla|coderpad|qualified|hirevue|glider|imocha)\.(?:com|io|in)|[^\s]*assessment[^\s]*)/?[^\s<>\"'\)\]]*", combined, re.I)
 
-    interview_kw = ("interview", "technical round", "hr round", "hiring manager", "panel", "google meet", "zoom meeting", "ms teams", "calendly", "schedule a call", "slot for")
-    assess_kw = ("assessment", "coding test", "online test", "hackerrank", "codility", "mettl", "testgorilla", "coderpad", "take-home", "assignment", "oa link")
+    # Portal automated domains are ONLY relevant if they carry a real meeting or coding test link
+    portal_noise = ("hirist.com", "naukri.com", "linkedin.com", "instahyre.com", "indeed.com", "medium.com", "quora.com", "aashishacademy")
+    if any(n in sender_low for n in portal_noise) and not (meet_m or assess_m):
+        return None
+
+    # Require hiring context for assessments so marketing/finance "risk assessment" never matches
+    hiring_ctx = any(k in low for k in ("candidate", "application", "shortlist", "interview", "position", "role", "developer", "engineer", "hiring", "hr ", "talent"))
+    interview_kw = ("interview", "technical round", "hr round", "hiring manager", "panel", "google meet", "zoom meeting", "ms teams", "calendly", "schedule a call", "slot for interview")
+    assess_kw = ("coding test", "online assessment", "hackerrank", "codility", "mettl", "testgorilla", "coderpad", "take-home assignment", "oa link", "technical assessment")
     reject_kw = ("unfortunately", "not moving forward", "regret to inform", "other candidates", "position has been filled", "not shortlisted")
-    reply_kw = ("shortlisted", "next steps", "regarding your application", "your resume", "availability", "recruiter", "talent acquisition", "hr team")
+    reply_kw = ("shortlisted", "share your availability", "your availability", "current ctc", "expected ctc", "notice period", "when can we connect", "schedule a discussion", "next steps")
 
     category = None
+    action_req = ""
     if any(k in low for k in interview_kw) or meet_m:
         category = "interview"
-    elif any(k in low for k in assess_kw) or assess_m:
+        action_req = f"Join / confirm interview ({meet_m.group(0)[:60]})" if meet_m else "Confirm interview slot"
+    elif assess_m or (any(k in low for k in assess_kw) and hiring_ctx):
         category = "assessment"
-    elif any(k in low for k in reject_kw):
+        action_req = f"Complete test ({assess_m.group(0)[:60]})" if assess_m else "Check assessment instructions"
+    elif any(k in low for k in reject_kw) and hiring_ctx:
         category = "rejection"
-    elif any(k in low for k in reply_kw):
+        action_req = "Update tracker (Rejected)"
+    elif any(k in low for k in reply_kw) and hiring_ctx and "no-reply" not in sender_email.lower():
         category = "reply"
+        action_req = "Reply to recruiter with availability / CTC / NP"
 
     if not category:
         return None
@@ -527,22 +547,46 @@ def _fallback_classify_interview_email(subject: str, sender_name: str, sender_em
         "status": status_map[category],
         "company": company or "Unknown Company",
         "role": "",
-        "round": "Assessment" if category == "assessment" else ("Interview" if category == "interview" else ""),
+        "round": "Assessment" if category == "assessment" else ("Interview" if category == "interview" else "Recruiter Reply"),
         "scheduled_at": " ".join(sched_parts),
         "meeting_url": meet_m.group(0).rstrip(".,;:!?") if meet_m else "",
         "assessment_url": assess_m.group(0).rstrip(".,;:!?") if assess_m else "",
-        "summary": (body[:220].replace("\n", " ").strip() or subject),
+        "action_required": action_req,
+        "summary": f"{action_req} — {subject[:110]}" if action_req else subject,
     }
+
+
+def reanalyze_existing_interviews() -> dict:
+    """Re-run strict email classification over existing stored interviews to purge false positives."""
+    items = load_json_list(INTERVIEWS_PATH)
+    kept = []
+    removed = 0
+    for it in items:
+        if it.get("source") == "manual":
+            kept.append(it)
+            continue
+        res = _fallback_classify_interview_email(
+            it.get("subject", ""),
+            it.get("sender_name", ""),
+            it.get("sender_email", ""),
+            it.get("summary", ""),
+        )
+        if res:
+            it["category"] = res["category"]
+            it["action_required"] = res.get("action_required", "")
+            kept.append(it)
+        else:
+            removed += 1
+    INTERVIEWS_PATH.write_text(json.dumps(kept, indent=2), encoding="utf-8")
+    return {"ok": True, "kept": len(kept), "removed": removed, "interviews": kept}
 
 
 def _classify_interview_email(subject: str, sender_name: str, sender_email: str, body: str) -> dict | None:
     import urllib.request
 
     fallback = _fallback_classify_interview_email(subject, sender_name, sender_email, body)
-    # Pre-screen with quick heuristic keywords so we don't burn LLM calls on unrelated promotional emails
-    combined_low = f"{subject}\n{body[:1500]}".lower()
-    hints = ("interview", "assessment", "test", "shortlist", "application", "candidate", "recruiter", "talent", "hiring", "calendly", "meet.google", "zoom.us", "hackerrank", "codility", "unfortunately", "offer")
-    if fallback is None and not any(h in combined_low for h in hints):
+    # Pre-screen strictly so newsletters, NFOs, and automated "Application Successful" receipts never pass
+    if fallback is None:
         return None
 
     prompt = (
@@ -1319,6 +1363,44 @@ h3{{font-size:1rem;margin:0 0 6px;color:#fff}} .sub{{color:#94a3b8;font-size:1re
 </div></body></html>"""
 
 
+def build_freelance_smart_plan() -> dict:
+    """Rank freelance leads by lowest workload + reusable portfolio template + actionable contact."""
+    leads = load_json_list(FREELANCE_LEADS_PATH)
+    ranked = []
+    for ld in leads:
+        if ld.get("status") in ("Archived", "Won"):
+            continue
+        has_contact = bool(ld.get("contact_email") or ld.get("whatsapp_phone") or ld.get("apply_url") or ld.get("contact_handle"))
+        if not has_contact:
+            continue
+        txt = f"{ld.get('project_title', '')} {ld.get('summary', '')} {' '.join(ld.get('tech_stack') or [])}".lower()
+        reusable = "CarePulse Starter (React + Tailwind)"
+        est_hours = "4-8h"
+        if any(k in txt for k in ("dashboard", "analytics", "admin", "crm", "saas")):
+            reusable = "CoolAnt RBAC Dashboard Template"
+            est_hours = "4-6h"
+        elif any(k in txt for k in ("landing", "portfolio", "website", "fix", "bug", "ui")):
+            reusable = "Portfolio Component Kit (Quick Win)"
+            est_hours = "2-4h"
+        elif any(k in txt for k in ("ecommerce", "order", "inventory", "sku")):
+            reusable = "Omniful SKU/Order Starter"
+            est_hours = "6-10h"
+        quick_win_score = int(ld.get("fit_score") or 3) * 20 + (15 if est_hours == "2-4h" else 10)
+        ranked.append({
+            "id": ld.get("id"),
+            "title": ld.get("project_title") or "Freelance Opportunity",
+            "client": ld.get("client_name") or ld.get("channel") or "Client",
+            "quick_win_score": min(100, quick_win_score),
+            "est_hours": est_hours,
+            "reusable_template": reusable,
+            "contact": ld.get("contact_email") or ld.get("whatsapp_phone") or ld.get("contact_handle") or ld.get("apply_url"),
+            "apply_url": ld.get("apply_url") or "",
+            "pitch": ld.get("telegram_dm") or ld.get("email_body") or "",
+        })
+    ranked.sort(key=lambda x: x["quick_win_score"], reverse=True)
+    return {"ok": True, "top_picks": ranked[:5], "total_actionable": len(ranked)}
+
+
 def analyze_freelance_lead(
     raw_text: str,
     channel_name: str = "Manual / Telegram",
@@ -1893,37 +1975,47 @@ def _offline_job_pitch_fallback(jd_text: str, prof: dict, resume_text: str) -> d
         "ats_score": ats_score,
         "matched_keywords": matched or skills[:4],
         "missing_keywords": missing,
-        "direct_subject": f"Application for {role} | {exp}+ Yrs React / Next.js / TypeScript",
+        "direct_subject": f"Application: {role} at {company} | {exp}+ Yrs React / Next.js / TypeScript (Immediate)",
         "direct_body": (
-            f"Hi Hiring Team,\n\nI noticed {company} is hiring for {role}. With {exp}+ years building "
-            f"high-performance web apps in {', '.join(skills[:4])}, I'd love to contribute.\n\n"
-            f"Resume: {resume_link}\nBest,\nAbhishek Anand"
+            f"Hi Hiring Team,\n\n"
+            f"I'm applying for {role} at {company}. Over {exp}+ years across Samin TekMindz and Successive Digital, I've shipped production systems matching your stack ({', '.join((matched or skills)[:5])}):\n"
+            f"- CoolAnt (Next.js SSR/RBAC): multi-tenant platform across 1,000+ live projects; cut redundant API calls 60% with TanStack Query.\n"
+            f"- Sparke (React/WebSockets): real-time telemetry for 500+ IoT units; reduced load time 32% (3.5s -> 2.4s).\n"
+            f"- Plan Manager (Dentsu): 10,000-cell reactive grid with WebSocket multi-user sync.\n\n"
+            f"Live Demo: https://dev-abhishekanand.github.io/carepulse/ | Portfolio: https://dev-abhishekanand.github.io/#about\n"
+            f"Resume: {resume_link}\n"
+            f"Best,\nAbhishek Anand (15d / Immediate Notice)"
         ),
-        "referral_subject": f"Quick Referral Request — {role} at {company}",
+        "referral_subject": f"Referral Request — {role} at {company} ({exp}+ Yrs React/Next.js)",
         "referral_body": (
-            f"Hi,\n\nI'm applying for {role} at {company} ({exp}+ yrs in React.js, Next.js, TypeScript). "
-            f"Would you be open to referring me?\nResume: {resume_link}\nThanks,\nAbhishek"
+            f"Hi,\n\nI'm applying for {role} at {company} and saw your team uses {', '.join((matched or skills)[:4])}. "
+            f"I have {exp}+ yrs shipping Next.js SSR, 10K-cell data grids, and real-time WebSocket dashboards (-32% load time). "
+            f"Would you be open to referring me?\nPortfolio: https://dev-abhishekanand.github.io/#about | Resume: {resume_link}\nThanks,\nAbhishek"
         ),
         "linkedin_dm": (
-            f"Hi! Saw {company} is hiring for {role}. I have {exp}+ yrs in React.js, Next.js & TypeScript "
-            f"and would love to connect. Resume: {resume_link}"
+            f"Hi! Applying for {role} at {company}. With {exp}+ yrs in {', '.join((matched or skills)[:4])} "
+            f"(shipped CoolAnt 1,000+ RBAC projects & Sparke 500+ IoT telemetry, -32% load time), I'd love to connect. "
+            f"Live demo: https://dev-abhishekanand.github.io/carepulse/"
         ),
         "hiring_manager_pitch": (
-            f"Hi — saw your team at {company} is scaling {role}. I've spent {exp}+ yrs optimizing React.js, Next.js & TypeScript "
-            f"apps (Core Web Vitals, bundle splitting, reusable design systems) and would love to share how I can help ship faster. Resume: {resume_link}"
+            f"Hi — saw {company} is hiring for {role}. Over {exp}+ yrs in {', '.join((matched or skills)[:5])}, "
+            f"I built CoolAnt (Next.js SSR, -60% API calls via TanStack Query) and Sparke (500+ live WebSocket streams, 3.5s -> 2.4s load). "
+            f"Happy to share a 2-min walkthrough or code sample. Portfolio: https://dev-abhishekanand.github.io/#about"
         ),
         "whatsapp_msg": (
-            f"Hi, applying for {role} at {company} ({exp}+ yrs React/Next.js/TS). Resume: {resume_link}"
+            f"Hi, applying for {role} at {company}. {exp}+ yrs in {', '.join((matched or skills)[:4])} (Next.js SSR, TanStack Query, WebSockets; Immediate joiner). "
+            f"Portfolio: https://dev-abhishekanand.github.io/#about | Resume: {resume_link}"
         ),
-        "followup_subject": f"Following up: {role} at {company}",
+        "followup_subject": f"Following up: {role} at {company} ({exp}+ Yrs Frontend)",
         "followup_body": (
-            f"Hi,\n\nFollowing up on my application for {role} at {company}. Happy to share a quick demo or chat this week.\n\nBest,\nAbhishek"
+            f"Hi,\n\nFollowing up on my application for {role} at {company}. Happy to walk through my production Next.js/TypeScript architecture "
+            f"(https://dev-abhishekanand.github.io/carepulse/) or complete a technical screen this week.\n\nBest,\nAbhishek Anand"
         ),
         "tailored_bullets": [
-            f"Architected scalable {role} features using React.js, Next.js, TypeScript, and Redux, improving Core Web Vitals.",
-            "Built reusable component libraries with Tailwind CSS and optimized bundle size and API caching.",
-            "Integrated RESTful & GraphQL APIs with Node.js/Express backends and automated CI/CD checks.",
-            "Collaborated across product & design teams to ship responsive, accessible UIs on tight timelines.",
+            f"Architected {role}-aligned Next.js 14 (SSR/SSG) & TypeScript SaaS modules with multi-tenant RBAC across 1,000+ projects, cutting redundant API calls by 60% via TanStack Query.",
+            f"Built Sparke real-time WebSocket telemetry for 500+ hardware units and optimized Core Web Vitals, reducing initial load time by 32% (3.5s -> 2.4s).",
+            f"Engineered a 10,000-cell reactive enterprise media grid (Plan Manager) with WebSocket sync and {', '.join((missing or ['Jest/RTL'])[:2])} test coverage.",
+            "Delivered a 35+ component Storybook design system shared across 3 engineering teams, accelerating feature delivery by 28%.",
         ],
         "interview_prep": [
             {"question": "How do you optimize React rendering & Core Web Vitals?", "tip": "Discuss memoization, code-splitting, Next.js SSR/ISR, and bundle analysis."},
@@ -2628,6 +2720,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(res, 200 if res.get("ok") else 400)
             return
 
+        if path == "/api/interviews/clean":
+            res = reanalyze_existing_interviews()
+            self._send_json(res)
+            return
+
         if path == "/api/interviews/add":
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
@@ -3274,6 +3371,10 @@ class Handler(BaseHTTPRequestHandler):
             contacts = [c for c in load_json_list(CONTACTS_PATH) if c.get("id") != cid]
             CONTACTS_PATH.write_text(json.dumps(contacts, indent=2), encoding="utf-8")
             self._send_json({"ok": True, "contacts": contacts})
+            return
+
+        if path == "/api/freelance/smart-plan":
+            self._send_json(build_freelance_smart_plan())
             return
 
         if path == "/api/freelance/analyze":

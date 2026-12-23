@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { InterviewItem, InterviewScanMeta, OfferItem } from '../types';
+import { RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
 interface InterviewsPageProps {
   interviews: InterviewItem[];
@@ -25,6 +26,7 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
   onRefresh,
   onOpenPitch,
 }) => {
+  const { restoreAll, hiddenCount } = useHiddenCards('interviews');
   const [sectionTab, setSectionTab] = useState<'interviews' | 'offers' | 'mock'>('interviews');
   const [filterCat, setFilterCat] = useState<'all' | InterviewItem['category']>('all');
   const [search, setSearch] = useState('');
@@ -284,6 +286,7 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
           </div>
           {sectionTab === 'interviews' && (
             <>
+              <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
               <select
                 value={daysBack}
                 onChange={(e) => setDaysBack(Number(e.target.value))}
@@ -299,6 +302,16 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold disabled:opacity-50"
               >
                 {scanning ? 'Scanning Gmail...' : 'Scan Gmail Now'}
+              </button>
+              <button
+                onClick={async () => {
+                  const r = await fetch('/api/interviews/clean', { method: 'POST' }).then((x) => x.json());
+                  setScanMsg(`Cleaned ${r.removed ?? 0} false-positive email(s); kept ${r.kept ?? 0} concrete item(s).`);
+                  onRefresh();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-600/80 hover:bg-amber-600 text-xs font-semibold"
+              >
+                Clean Noise
               </button>
               <button
                 onClick={() => setAddOpen(true)}

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FreelanceChannel, FreelanceLead, FreelancePortfolio, FreelanceRemoteJob, FreelanceTask } from '../types';
+import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
 interface FreelancePageProps {
   leads: FreelanceLead[];
@@ -24,7 +25,10 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
   onRefresh,
   copyText,
 }) => {
+  const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('freelance');
   const [tab, setTab] = useState<'leads' | 'remote' | 'tasks' | 'portfolio' | 'telegram'>('leads');
+  const [smartPicks, setSmartPicks] = useState<any[]>([]);
+  const [smartLoading, setSmartLoading] = useState(false);
   const [oppFilter, setOppFilter] = useState<'All' | 'Freelance' | 'Remote Job' | 'Onsite / Hybrid'>('All');
   const [remoteScanning, setRemoteScanning] = useState(false);
   const [rawPost, setRawPost] = useState('');
@@ -275,6 +279,23 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
+          <button
+            disabled={smartLoading}
+            onClick={async () => {
+              setSmartLoading(true);
+              try {
+                const r = await fetch('/api/freelance/smart-plan', { method: 'POST' }).then((x) => x.json());
+                setSmartPicks(r.top_picks || []);
+                setScanMsg(`Smart Plan: ranked ${r.total_actionable ?? 0} actionable leads by lowest workload & reusable portfolio templates.`);
+              } finally {
+                setSmartLoading(false);
+              }
+            }}
+            className="h-9 px-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold disabled:opacity-50"
+          >
+            {smartLoading ? 'Planning...' : 'Smart Low-Workload Plan'}
+          </button>
           <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
             {[
               { id: 'leads', label: `Leads (${leads.length})` },
@@ -325,6 +346,43 @@ export const FreelancePage: React.FC<FreelancePageProps> = ({
       {scanMsg && (
         <div className="bg-indigo-500/15 border border-indigo-500/30 text-indigo-200 rounded-xl px-4 py-2.5 text-xs">
           {scanMsg}
+        </div>
+      )}
+
+      {smartPicks.length > 0 && !isHidden('smart_plan_card') && (
+        <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-4 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="font-semibold text-amber-300">Today&apos;s Min-Workload Quick Wins (Top {smartPicks.length})</div>
+              <div className="text-[11px] text-slate-400">Ranked by lowest effort, existing reusable template, and direct contact info.</div>
+            </div>
+            <DeleteBtn onClick={() => hide('smart_plan_card')} title="Hide Smart Plan" />
+          </div>
+          <div className="space-y-2">
+            {smartPicks.map((pk) => !isHidden(`pk_${pk.id}`) && (
+              <div key={pk.id} className="bg-slate-950 border border-white/10 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-white">{pk.client} — {pk.title}</div>
+                  <div className="text-[11px] text-slate-400">
+                    ROI: <strong className="text-emerald-400">{pk.quick_win_score}/100</strong> · Est: {pk.est_hours} · Reuse: <span className="text-sky-300">{pk.reusable_template}</span> · Contact: {pk.contact}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {pk.pitch && (
+                    <button onClick={() => copyText('Quick-Win Pitch', pk.pitch)} className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold">
+                      Copy Pitch
+                    </button>
+                  )}
+                  {pk.apply_url && (
+                    <a href={pk.apply_url} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
+                      Open ↗
+                    </a>
+                  )}
+                  <DeleteBtn onClick={() => hide(`pk_${pk.id}`)} title="Hide pick" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
