@@ -916,7 +916,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                                 break
                             pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
                             base = f"{slug}-jobs-in-{loc_slug}{pg_suffix}" if loc_slug else f"{slug}-jobs{pg_suffix}"
-                            s_url = f"https://www.naukri.com/{base}?k={q.replace(' ', '%20')}&experience={_exp_param}&jobAge={age_days}&sort=date"
+                            s_url = f"https://www.naukri.com/{base}?k={q.replace(' ', '%20')}&experience={_exp_param}&jobAge={age_days}"
                             if not _safe_goto(s_url, 2400):
                                 continue
                             _scroll_to_bottom()
