@@ -193,5 +193,92 @@ class TestAutoApplyBusySkip(unittest.TestCase):
             self.assertEqual(res.get("applied"), 0)
 
 
+class TestPerAccountLocks(unittest.TestCase):
+    def test_different_sessions_can_run_concurrently(self):
+        from optimizer.runlock import naukri_apply_lock
+
+        results = {}
+        with naukri_apply_lock("naukri") as acquired:
+            self.assertTrue(acquired)
+
+            def contender():
+                with naukri_apply_lock("naukri_abhishek_anand") as got_other:
+                    results["other"] = got_other
+                with naukri_apply_lock("naukri") as got_same:
+                    results["same"] = got_same
+
+            t = threading.Thread(target=contender)
+            t.start()
+            t.join(timeout=10)
+            self.assertEqual(results.get("other"), True)
+            self.assertEqual(results.get("same"), False)
+
+
+class TestClaims(unittest.TestCase):
+    def test_first_account_wins_and_release_frees(self):
+        import optimizer.claims as claims
+
+        old_path, old_lock = claims.CLAIMS_PATH, claims._CLAIMS_LOCK_PATH
+        with tempfile.TemporaryDirectory() as td:
+            claims.CLAIMS_PATH = Path(td) / "claims.json"
+            claims._CLAIMS_LOCK_PATH = Path(td) / ".claims.lock"
+            try:
+                ok, _ = claims.claim_application("default", "React Dev", "Acme Technologies", "https://www.naukri.com/job-listings-1?a=1", "run1")
+                self.assertTrue(ok)
+                # Same company via the other account is blocked.
+                ok2, reason2 = claims.claim_application("abhishek_anand", "React Dev", "Acme", "https://www.naukri.com/job-listings-2", "run2")
+                self.assertFalse(ok2)
+                self.assertIn("default", reason2)
+                # Same URL via the other account is blocked too.
+                ok3, _ = claims.claim_application("abhishek_anand", "Other Title", "OtherCo", "https://www.naukri.com/job-listings-1?b=2", "run2")
+                self.assertFalse(ok3)
+                # Owner can re-claim its own.
+                ok4, _ = claims.claim_application("default", "React Dev", "Acme Technologies", "https://www.naukri.com/job-listings-1", "run1")
+                self.assertTrue(ok4)
+                # Release frees it for the other account.
+                claims.release_claim("default", "React Dev", "Acme Technologies", "https://www.naukri.com/job-listings-1", "run1")
+                ok5, _ = claims.claim_application("abhishek_anand", "React Dev", "Acme", "https://www.naukri.com/job-listings-2", "run2")
+                self.assertTrue(ok5)
+                # Applied claims are not released.
+                claims.mark_claim_applied("abhishek_anand", "React Dev", "Acme", "https://www.naukri.com/job-listings-2", "run2")
+                claims.release_claim("abhishek_anand", "React Dev", "Acme", "https://www.naukri.com/job-listings-2", "run2")
+                ok6, _ = claims.claim_application("default", "React Dev", "Acme Technologies", "https://www.naukri.com/job-listings-9", "run3")
+                self.assertFalse(ok6)
+            finally:
+                claims.CLAIMS_PATH, claims._CLAIMS_LOCK_PATH = old_path, old_lock
+
+
+class TestRunAllParallel(unittest.TestCase):
+    def test_accounts_run_in_parallel_and_hit_own_targets(self):
+        import optimizer.naukri360 as n360
+
+        barrier = threading.Barrier(2)
+        calls = []
+        calls_lock = threading.Lock()
+
+        def fake_apply(pid, max_apply=None, dry_run=False):
+            with calls_lock:
+                calls.append((pid, max_apply))
+            barrier.wait(timeout=10)  # only passes if both accounts run concurrently
+            return {"ok": True, "profile_id": pid, "applied": max_apply or 0}
+
+        old_load = n360.load_naukri_profiles
+        old_apply = n360.run_naukri360_auto_apply
+        n360.load_naukri_profiles = lambda: [
+            {"id": "default", "active": True, "connected": True, "daily_target": 60, "session_name": "naukri"},
+            {"id": "abhishek_anand", "active": True, "connected": True, "daily_target": 30, "session_name": "naukri_abhishek_anand"},
+        ]
+        n360.run_naukri360_auto_apply = fake_apply
+        try:
+            res = n360.run_all_profiles_auto_apply(per_profile_target=30)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["total_applied"], 90)
+            self.assertEqual(sorted(calls), [("abhishek_anand", 30), ("default", 60)])
+            self.assertEqual(len(res["profiles"]), 2)
+        finally:
+            n360.load_naukri_profiles = old_load
+            n360.run_naukri360_auto_apply = old_apply
+
+
 if __name__ == "__main__":
     unittest.main()

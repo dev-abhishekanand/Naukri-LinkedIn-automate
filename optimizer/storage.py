@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -209,3 +210,35 @@ def add_pending_question(question: str):
     if not any(i.lower() == q.lower() for i in items):
         items.append(q)
         atomic_write_json(PENDING_QUESTIONS_PATH, items[:50])
+
+
+# --- In-process write serialization -------------------------------------
+# Parallel per-account apply threads share applied_jobs.json /
+# daily_tracker.json / seen_jobs.json. Serialize read-modify-write cycles
+# inside this process so concurrent accounts cannot lose each other's
+# updates (atomic_write_json alone only prevents torn files).
+_WRITE_LOCK = threading.RLock()
+_add_applied_job_impl = add_applied_job
+_add_manual_job_impl = add_manual_job
+_bump_daily_tracker_impl = bump_daily_tracker
+_mark_seen_impl = mark_seen
+
+
+def add_applied_job(*args, **kwargs):
+    with _WRITE_LOCK:
+        return _add_applied_job_impl(*args, **kwargs)
+
+
+def add_manual_job(*args, **kwargs):
+    with _WRITE_LOCK:
+        return _add_manual_job_impl(*args, **kwargs)
+
+
+def bump_daily_tracker(*args, **kwargs):
+    with _WRITE_LOCK:
+        return _bump_daily_tracker_impl(*args, **kwargs)
+
+
+def mark_seen(*args, **kwargs):
+    with _WRITE_LOCK:
+        return _mark_seen_impl(*args, **kwargs)

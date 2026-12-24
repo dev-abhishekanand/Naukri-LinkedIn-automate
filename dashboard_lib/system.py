@@ -140,16 +140,31 @@ def compute_system_analyzer(snapshot: dict) -> dict:
 def compute_autoapply_health() -> dict:
     """Recent auto-apply run summaries from the run ledger (P2 observability)."""
     from optimizer.ledger import read_recent_run_summaries
+    from optimizer.naukri360 import load_naukri_profiles
 
-    recent = read_recent_run_summaries(limit=5)
+    recent = read_recent_run_summaries(limit=10)
     last = recent[0] if recent else None
+    by_profile: dict[str, dict] = {}
+    for rec in recent:
+        pid = rec.get("profile_id") or ""
+        if pid and pid not in by_profile:
+            by_profile[pid] = rec
+    sessions = {}
+    try:
+        for p in load_naukri_profiles():
+            sessions[str(p.get("id"))] = str(p.get("session_name") or "")
+    except Exception:
+        sessions = {}
     return {
-        "recent_runs": recent,
+        "recent_runs": recent[:5],
         "last_run": last,
         "last_engine": (last or {}).get("engine"),
         "last_profile_id": (last or {}).get("profile_id"),
         "last_applied": (last or {}).get("applied"),
         "last_reason": (last or {}).get("reason"),
         "last_at": (last or {}).get("ts"),
+        "by_profile": by_profile,
+        "sessions_by_profile": sessions,
+        "sessions_distinct": len(set(sessions.values())) == len(sessions) if sessions else False,
     }
 

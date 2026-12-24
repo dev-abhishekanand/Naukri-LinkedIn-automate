@@ -5,6 +5,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from .claims import claim_application, mark_claim_applied, release_claim
 from .config import DATA_DIR, PROFILE_PATH, RESUME_SRC, ROOT_DIR, SESSIONS_DIR, load_profile
 
 PROFILES_DIR = DATA_DIR / "profiles"
@@ -521,9 +522,22 @@ def load_naukri_profiles() -> list[dict]:
         return items
     try:
         items = json.loads(PROFILES_INDEX_PATH.read_text(encoding="utf-8"))
-        return items if items else [_default_profile_record()]
+        items = items if items else [_default_profile_record()]
     except Exception:
         return [_default_profile_record()]
+    # Each profile is a different Naukri account and must have its own
+    # browser session/screen. Normalize missing/duplicate session names
+    # (in memory) so two accounts can never share one persistent context.
+    seen_sessions: set[str] = set()
+    for item in items:
+        pid = str(item.get("id") or "default")
+        sess = str(item.get("session_name") or "").strip()
+        if not sess or sess in seen_sessions:
+            sess = "naukri" if pid == "default" else f"naukri_{pid}"
+            item["session_name"] = sess
+        seen_sessions.add(sess)
+        item.setdefault("session_name", sess)
+    return items
 
 
 def save_naukri_profiles(items: list[dict]):
@@ -833,6 +847,11 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
             finally:
                 ctx.close()
 
+    try:
+        _eff_threshold = min(int(prof.get("match_threshold") or 70), 65)
+    except Exception:
+        _eff_threshold = 65
+    prof_eff = {**prof, "match_threshold": _eff_threshold}
     seen_u, seen_k = set(), set()
     unique_jobs = []
     for j in raw_found:
@@ -842,13 +861,13 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
             continue
         seen_u.add(nu)
         seen_k.add(jk)
-        scored = score_job_0_100(j["title"], j["snippet"], prof)
+        scored = score_job_0_100(j["title"], j["snippet"], prof_eff)
         unique_jobs.append({**j, **scored})
 
     unique_jobs.sort(key=lambda x: x["score"], reverse=True)
     kept_jobs = [x for x in unique_jobs if x["score"] >= 60]
     eligible = [x for x in kept_jobs if x["eligible"]]
-    manual_rev = [x for x in kept_jobs if 60 <= x["score"] < int(prof.get("match_threshold") or 70)]
+    manual_rev = [x for x in kept_jobs if 60 <= x["score"] < _eff_threshold]
     rejected = [x for x in unique_jobs if x["score"] < 60]
 
     payload = {
@@ -1516,6 +1535,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
     prof = next((p for p in items if p["id"] == profile_id), _default_profile_record())
     target = int(max_apply or prof.get("daily_target") or 30)
     threshold = min(int(prof.get("match_threshold") or 65), 65)
+    prof_eff = {**prof, "match_threshold": threshold}
     mode = prof.get("apply_mode") or "authorized_auto"
     sess = prof.get("session_name") or "naukri"
 
@@ -1580,6 +1600,13 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                     url = job.get("url", "")
                     if not url:
                         continue
+                    # Cross-account claim: first account wins this job/company
+                    # for 14 days, even when accounts run in parallel.
+                    _claimed, _claim_reason = claim_application(profile_id, job.get("title", ""), job.get("company", ""), url, run_id)
+                    if not _claimed:
+                        results["skipped_company_dup"] += 1
+                        append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "skipped_company_dup", "reason": _claim_reason, "title": job.get("title"), "company": job.get("company"), "url": url})
+                        continue
                     try:
                         page.goto(url, wait_until="domcontentloaded", timeout=25000)
                         page.wait_for_timeout(2000)
@@ -1594,7 +1621,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                                     stitle = (sim_a.inner_text() or "").strip()
                                     s_nu = norm_url(shref)
                                     if shref and stitle and s_nu not in seen_urls:
-                                        sim_sc = score_job_0_100(stitle, stitle, prof)
+                                        sim_sc = score_job_0_100(stitle, stitle, prof_eff)
                                         if sim_sc["score"] >= threshold:
                                             seen_urls.add(s_nu)
                                             candidates.append({"title": stitle, "company": "Similar Job", "url": shref, "snippet": stitle, **sim_sc})
@@ -1604,9 +1631,10 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
 
                         jd_el = page.locator(".styles_JDC__dang-inner-html__h0K4t, .job-desc, section.job-desc").first
                         full_jd = jd_el.inner_text() if jd_el.count() > 0 else job.get("snippet", "")
-                        scored = score_job_0_100(job["title"], full_jd, prof)
+                        scored = score_job_0_100(job["title"], full_jd, prof_eff)
                         if not scored["eligible"] or scored["score"] < threshold:
                             results["skipped_low_match"] += 1
+                            release_claim(profile_id, job.get("title", ""), job.get("company", ""), url, run_id)
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "skipped_low_match", "title": job.get("title"), "company": job.get("company"), "url": url, "score": scored["score"]})
                             continue
 
@@ -1616,6 +1644,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             seen_urls.add(norm_url(url))
                             seen_keys.add(job_key(job["title"], job["company"]))
                             _save_profile_apps(apps_path, apps)
+                            mark_claim_applied(profile_id, job["title"], job["company"], url, run_id)
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "queued", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
 
@@ -1637,6 +1666,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             seen_urls.add(norm_url(url))
                             seen_keys.add(job_key(job["title"], job["company"]))
                             _save_profile_apps(apps_path, apps)
+                            mark_claim_applied(profile_id, job["title"], job["company"], url, run_id)
                             log_portal_line("naukri", f"[naukri360:{profile_id}] External apply queued: {job['title']} @ {job['company']}")
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "external", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
@@ -1648,6 +1678,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             results["manual_review"] += 1
                             _seen_add()
                             _save_profile_apps(apps_path, apps)
+                            release_claim(profile_id, job["title"], job["company"], url, run_id)
                             log_portal_line("naukri", f"[naukri360:{profile_id}] No Apply button, manual review: {job['title']} @ {job['company']}")
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "manual_review", "reason": "apply_button_not_found", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
@@ -1660,6 +1691,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             results["already_applied"] += 1
                             _seen_add()
                             _save_profile_apps(apps_path, apps)
+                            mark_claim_applied(profile_id, job["title"], job["company"], url, run_id)
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "already_applied", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
                         if not app_btn.is_enabled():
@@ -1667,10 +1699,12 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             results["manual_review"] += 1
                             _seen_add()
                             _save_profile_apps(apps_path, apps)
+                            release_claim(profile_id, job["title"], job["company"], url, run_id)
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "manual_review", "reason": "apply_button_disabled", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
                         if dry_run:
                             results["dry_run"] += 1
+                            release_claim(profile_id, job["title"], job["company"], url, run_id)
                             log_portal_line("naukri", f"[naukri360:{profile_id}][dry-run] Would apply ({scored['score']}/100): {job['title']} @ {job['company']}")
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "dry_run_would_apply", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
@@ -1707,6 +1741,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             _save_profile_apps(apps_path, apps)
                             log_portal_line("naukri", f"[naukri360:{profile_id}] Applied ({scored['score']}/100): {job['title']} @ {job['company']}")
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "applied", "reason": creason, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            mark_claim_applied(profile_id, job["title"], job["company"], url, run_id)
                             if ck:
                                 global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
                                 _record_global_company(job["company"], profile_id, job["title"], url)
@@ -1715,9 +1750,11 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             results["manual_review"] += 1
                             _seen_add()
                             _save_profile_apps(apps_path, apps)
+                            release_claim(profile_id, job["title"], job["company"], url, run_id)
                             log_portal_line("naukri", f"[naukri360:{profile_id}] Apply not confirmed ({creason}), manual review: {job['title']} @ {job['company']}")
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "manual_review", "reason": creason, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                     except Exception as exc:
+                        release_claim(profile_id, job.get("title", ""), job.get("company", ""), url, run_id)
                         results["failed"] += 1
                         log_portal_line("naukri", f"[naukri360:{profile_id}] Job failed ({type(exc).__name__}: {exc}): {job.get('title')} @ {job.get('company')}")
                         append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "failed", "reason": f"{type(exc).__name__}: {exc}"[:200], "title": job.get("title"), "company": job.get("company"), "url": job.get("url")})
@@ -1732,14 +1769,22 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
 
 
 def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False) -> dict:
-    """Public entry point, guarded by the shared single-runner lock."""
+    """Public entry point, guarded by this account's per-session lock.
+
+    Different accounts (different session_name) may run in parallel on
+    separate browser screens; runs against the same account serialize.
+    """
     from .runlock import naukri_apply_lock
 
-    with naukri_apply_lock() as acquired:
+    _items = load_naukri_profiles()
+    _prof = next((p for p in _items if p["id"] == profile_id), _default_profile_record())
+    _sess = _prof.get("session_name") or "naukri"
+    with naukri_apply_lock(_sess) as acquired:
         if not acquired:
             return {
                 "ok": True, "skipped": True, "reason": "apply_lock_busy",
-                "profile_id": profile_id, "mode": "authorized_auto", "target": 0,
+                "profile_id": profile_id, "session_name": _sess, "mode": _prof.get("apply_mode") or "authorized_auto",
+                "target": int(max_apply or _prof.get("daily_target") or 30),
                 "applied": 0, "external": 0, "manual_review": 0,
                 "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0,
                 "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False,
@@ -1747,21 +1792,34 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
         return _run_naukri360_auto_apply_impl(profile_id, max_apply=max_apply, dry_run=dry_run)
 
 
-def run_all_profiles_auto_apply(per_profile_target: int = 30, dry_run: bool = False) -> dict:
-    """Run per-profile target for each active connected profile with global 14-day company cooldown and non-overlapping lock."""
+def run_all_profiles_auto_apply(per_profile_target: int = 30, dry_run: bool = False, parallel: bool = True) -> dict:
+    """Run each account's daily target on its own session/screen, in parallel.
+
+    Cross-account duplication is prevented by the claim registry
+    (optimizer/claims.py): the first account to claim a job/company wins.
+    """
     from .storage import log_portal_line
     if not _RUN_ALL_LOCK.acquire(blocking=False):
         log_portal_line("naukri", "[naukri360] Auto-apply already running; skipping duplicate trigger.")
         return {"ok": True, "skipped": True, "reason": "already_running", "total_applied": 0, "profiles": [], "dry_run": bool(dry_run)}
     try:
-        summary = []
-        total_applied = 0
-        for prof in load_naukri_profiles():
-            if not prof.get("active") or not prof.get("connected"):
-                continue
-            res = run_naukri360_auto_apply(prof["id"], max_apply=int(prof.get("daily_target") or per_profile_target), dry_run=dry_run)
-            total_applied += int(res.get("applied") or 0)
-            summary.append(res)
+        profiles = [p for p in load_naukri_profiles() if p.get("active") and p.get("connected")]
+
+        def _one(prof):
+            pid = prof["id"]
+            try:
+                return run_naukri360_auto_apply(pid, max_apply=int(prof.get("daily_target") or per_profile_target), dry_run=dry_run)
+            except Exception as exc:
+                return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "profile_id": pid, "applied": 0}
+
+        if parallel and len(profiles) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=min(2, len(profiles))) as ex:
+                summary = list(ex.map(_one, profiles))
+        else:
+            summary = [_one(p) for p in profiles]
+        total_applied = sum(int(r.get("applied") or 0) for r in summary)
         if any(r.get("error") == "session_expired" for r in summary):
             return {"ok": False, "error": "session_expired", "total_applied": total_applied, "profiles": summary, "dry_run": bool(dry_run)}
         return {"ok": True, "total_applied": total_applied, "profiles": summary, "dry_run": bool(dry_run)}

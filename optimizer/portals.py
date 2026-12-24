@@ -225,7 +225,7 @@ def auto_apply_naukri(
     dry_run: bool = False,
 ) -> int:
     """Legacy Naukri auto-apply, guarded by the shared single-runner lock."""
-    with naukri_apply_lock() as acquired:
+    with naukri_apply_lock("naukri") as acquired:
         if not acquired:
             _plog("naukri", "[naukri-apply] Another Naukri apply run is already in progress; skipping this trigger.")
             append_run_event({"event": "run_finished", "engine": "legacy_naukri", "run_id": "", "applied": 0, "reason": "apply_lock_busy", "dry_run": bool(dry_run)})
