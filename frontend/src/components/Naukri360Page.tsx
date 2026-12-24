@@ -102,11 +102,12 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
     );
 
   const runAutoApplyAll = () =>
-    callJson('/api/naukri360/auto-apply-all', {}, 'apply_all', (r) =>
-      r.ok
-        ? `60/Day Multi-Profile Apply complete: Total Applied ${r.total_applied} across ${(r.profiles || []).length} connected profiles (0 duplicate companies).`
-        : `60/Day Apply failed: ${r.error || 'Unknown'}`
-    );
+    callJson('/api/naukri360/auto-apply-all', {}, 'apply_all', (r) => {
+      const targetSum = (r.profiles || []).reduce((s: number, p: any) => s + (p.target || 0), 0);
+      return r.ok
+        ? `Multi-Profile Apply complete (${targetSum}/day across ${(r.profiles || []).length} connected accounts, one screen each): Total Applied ${r.total_applied} (0 duplicate companies).`
+        : `Multi-Profile Apply failed: ${r.error || 'Unknown'}`;
+    });
 
   const runTelemetryAll = () =>
     callJson('/api/naukri360/telemetry-all', {}, 'telemetry_all', (r) =>
@@ -187,22 +188,13 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Naukri 360 — Overhaul, 3-Day Momentum &amp; 30/Day Auto-Apply</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Naukri 360 — Overhaul, 3-Day Momentum &amp; Per-Account Auto-Apply</h1>
           <p className="text-xs text-slate-400 mt-0.5">
             Live profile overhaul (CTC untouched, 3.8y exp), 3-day Search Appearance / Recruiter Action rotation, 100% apply-match guard &amp; multi-profile isolation.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
-          <select
-            value={selectedPid}
-            onChange={(e) => setSelectedPid(e.target.value)}
-            className="h-9 bg-slate-900 border border-white/10 rounded-xl px-3 text-xs"
-          >
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
           <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
             {[
               { id: 'discovery', label: '1 · Auto-Apply & Resumes' },
@@ -220,6 +212,42 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
             ))}
           </div>
         </div>
+      </div>
+
+      {/* One screen per Naukri account: click an account card to open its screen */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {profiles.map((p) => {
+          const pt = status?.naukri360_telemetry?.[p.id];
+          const lastRun = status?.autoapply_health?.by_profile?.[p.id];
+          const selected = p.id === selectedPid;
+          return (
+            <button
+              key={p.id}
+              onClick={() => setSelectedPid(p.id)}
+              className={`text-left rounded-2xl border p-4 transition ${selected ? 'bg-indigo-600/20 border-indigo-400 ring-1 ring-indigo-400' : 'bg-slate-900/70 border-white/10 hover:border-white/25'}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-sm text-white">{p.name}</span>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full ${p.connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                  {p.connected ? 'Connected' : 'Not connected'}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1 space-y-0.5">
+                <div>Account ID: <span className="text-slate-200">{p.id}</span> · Session/screen: <span className="text-slate-200">{p.session_name}</span></div>
+                <div>Today: <span className="text-emerald-300 font-semibold">{pt?.today_applied ?? 0} / {p.daily_target ?? 30}</span> applied</div>
+                <div>
+                  Last auto-apply run:{' '}
+                  {lastRun
+                    ? <span className="text-slate-200">{lastRun.ts || '—'} · applied {lastRun.applied ?? 0}{lastRun.reason ? ` · ${lastRun.reason}` : ''}</span>
+                    : <span className="text-slate-500">no runs recorded yet</span>}
+                </div>
+              </div>
+              <div className={`text-[11px] mt-2 font-medium ${selected ? 'text-indigo-300' : 'text-slate-500'}`}>
+                {selected ? '● Viewing this account screen' : '○ Click to open this account screen'}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Live Telemetry & Score Strip */}

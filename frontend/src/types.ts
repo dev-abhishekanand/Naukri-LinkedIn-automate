@@ -158,6 +158,12 @@ export interface StatusData {
     dated: Array<{ filename: string; rel_path: string; size_kb: number; updated_at: string }>;
     tailored: Array<{ filename: string; rel_path: string; size_kb: number; updated_at: string }>;
   }>;
+  autoapply_health?: {
+    last_run?: any;
+    by_profile?: Record<string, any>;
+    sessions_by_profile?: Record<string, string>;
+    sessions_distinct?: boolean;
+  };
   profile: {
     headline?: string;
     target_roles?: string[];

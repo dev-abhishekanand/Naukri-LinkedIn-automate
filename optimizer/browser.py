@@ -4,6 +4,25 @@ from .config import SESSIONS_DIR
 from .storage import add_pending_question, load_learned_answers
 
 
+_WINDOW_POSITIONS = {
+    "naukri": (30, 30),
+    "naukri_abhishek_anand": (1020, 30),
+    "linkedin": (30, 30),
+    "instahyre": (1020, 30),
+    "hirist": (30, 30),
+}
+
+
+def _window_args(portal: str) -> list[str]:
+    """Offset headed browser windows per account so parallel runs open
+    side-by-side on separate screens instead of stacking on one."""
+    pos = _WINDOW_POSITIONS.get(portal)
+    if pos is None:
+        slots = [(30, 30), (640, 30), (1020, 30)]
+        pos = slots[sum(ord(c) for c in portal) % len(slots)]
+    return [f"--window-position={pos[0]},{pos[1]}", "--window-size=960,820"]
+
+
 def launch_context(p, portal: str, headless: bool):
     user_data = SESSIONS_DIR / portal
     user_data.mkdir(parents=True, exist_ok=True)
@@ -15,7 +34,7 @@ def launch_context(p, portal: str, headless: bool):
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         ),
-        args=["--disable-blink-features=AutomationControlled"],
+        args=["--disable-blink-features=AutomationControlled", *_window_args(portal)],
     )
 
 
