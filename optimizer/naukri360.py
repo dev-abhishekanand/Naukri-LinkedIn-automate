@@ -1594,7 +1594,9 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
                 ans = "Yes"
             elif "linkedin" in q_scope and qa_cfg.get("linkedin_url"):
                 ans = str(qa_cfg.get("linkedin_url")).strip()
-            elif "relocate" in q_scope or "comfortable working" in q_scope or "work from office" in q_scope:
+            elif "current location" in q_scope or "present location" in q_scope:
+                ans = str((prof.get("preferred_locations") or ["Bengaluru"])[0])
+            elif "relocate" in q_scope or "residing" in q_scope or "comfortable working" in q_scope or "work from office" in q_scope:
                 ans = "Yes"
             elif "current ctc" in q_scope and curr_ctc_str:
                 ans = curr_ctc_str
@@ -1602,21 +1604,27 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
                 ans = exp_ctc_str
 
         if ans is not None:
-            txt_inp = drawer.locator("input[type='text'], input[type='number'], textarea, [contenteditable='true']").last
-            if txt_inp.count() > 0:
-                try:
-                    txt_inp.fill(ans, timeout=3000)
-                    answered = True
-                except Exception:
-                    answered = False
-            else:
+            for _attempt in range(3):
+                txt_inp = drawer.locator("input[type='text'], input[type='number'], textarea, [contenteditable='true']").last
+                if txt_inp.count() > 0:
+                    try:
+                        txt_inp.wait_for(state="visible", timeout=4000)
+                        txt_inp.fill(ans, timeout=4000)
+                        answered = True
+                        break
+                    except Exception:
+                        page.wait_for_timeout(700)
+                        continue
                 opt = drawer.locator(f"label:has-text('{ans}'), button:has-text('{ans}')").first
                 if opt.count() > 0:
                     try:
                         opt.click(timeout=3000)
                         answered = True
+                        break
                     except Exception:
-                        answered = False
+                        page.wait_for_timeout(700)
+                        continue
+                break
 
         if not answered:
             uq_path = pdir / "unanswered_questions.json"
