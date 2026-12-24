@@ -158,6 +158,7 @@ export interface StatusData {
     sessions_by_profile?: Record<string, string>;
     sessions_distinct?: boolean;
   };
+  needs_you?: any;
   profile: {
     headline?: string;
     target_roles?: string[];

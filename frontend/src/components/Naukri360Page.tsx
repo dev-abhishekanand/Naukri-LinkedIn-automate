@@ -11,7 +11,7 @@ interface Naukri360PageProps {
 
 export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh, post, pitchSeed }) => {
   const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('naukri360');
-  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles' | 'jd'>('discovery');
+  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles' | 'jd' | 'inbox'>('discovery');
   const [selectedPid, setSelectedPid] = useState('default');
   const [busyAction, setBusyAction] = useState<string>('');
   const [actionMsg, setActionMsg] = useState('');
@@ -20,6 +20,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
   const [jdCompany, setJdCompany] = useState('');
   const [jdRole, setJdRole] = useState('');
   const [jdResult, setJdResult] = useState<any>(null);
+  const [inboxAnswers, setInboxAnswers] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (pitchSeed) {
@@ -228,6 +229,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
               { id: 'sim', label: '3 · Resdex Sim' },
               { id: 'profiles', label: `4 · Profiles (${profiles.length})` },
               { id: 'jd', label: '5 · JD Analyzer' },
+              { id: 'inbox', label: `Needs You (${status?.needs_you?.counts?.total ?? 0})` },
             ].map((t) => (
               <button
                 key={t.id}
@@ -372,6 +374,63 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
       {actionMsg && (
         <div className="bg-indigo-500/15 border border-indigo-500/30 text-indigo-200 rounded-xl px-4 py-2.5 text-xs">
           {actionMsg}
+        </div>
+      )}
+
+      {tab === 'inbox' && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-4">
+            <div className="font-semibold text-amber-200 mb-2">Pending screening questions ({status?.needs_you?.pending_questions?.length ?? 0})</div>
+            {(status?.needs_you?.pending_questions || []).length === 0 && <div className="text-slate-500">No pending questions.</div>}
+            {(status?.needs_you?.pending_questions || []).map((q: any, i: number) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-white/5">
+                <span className="text-slate-200 flex-1 min-w-[220px]">{q.question}</span>
+                <input value={inboxAnswers[q.question] || ''} onChange={(e) => setInboxAnswers({ ...inboxAnswers, [q.question]: e.target.value })} placeholder="Your answer (remembered for future runs)" className="h-8 px-2 rounded-lg bg-slate-950 border border-white/10 text-white w-64" />
+                <button disabled={!(inboxAnswers[q.question] || '').trim()} onClick={() => post('/api/questions/answer', { question: q.question, answer: inboxAnswers[q.question] })} className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50">Save answer</button>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+            <div className="font-semibold text-rose-200 mb-2">Manual review ({status?.needs_you?.manual_review?.length ?? 0})</div>
+            {(status?.needs_you?.manual_review || []).length === 0 && <div className="text-slate-500">Nothing needs manual review.</div>}
+            {(status?.needs_you?.manual_review || []).map((a: any, i: number) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-white/5">
+                <span className="font-medium text-slate-100">{a.title}</span>
+                <span className="text-slate-400">{a.company} · {a.profile_id} · {a.reason || 'manual'}</span>
+                <a href={a.url} target="_blank" rel="noreferrer" className="ml-auto text-sky-400 hover:underline">Open job ↗</a>
+                <button onClick={() => callJson('/api/naukri360/apps/mark-applied', { profile_id: a.profile_id, url: a.url }, 'mark_applied', (r) => r?.ok ? 'Marked applied.' : `Failed: ${r?.error || 'Unknown'}`)} className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Mark applied</button>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+            <div className="font-semibold text-amber-200 mb-2">External queue — apply on company site ({status?.needs_you?.external?.length ?? 0})</div>
+            {(status?.needs_you?.external || []).length === 0 && <div className="text-slate-500">External queue is empty.</div>}
+            {(status?.needs_you?.external || []).map((a: any, i: number) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-white/5">
+                <span className="font-medium text-slate-100">{a.title}</span>
+                <span className="text-slate-400">{a.company} · {a.profile_id} · score {a.score ?? '—'}</span>
+                <a href={a.url} target="_blank" rel="noreferrer" className="ml-auto text-sky-400 hover:underline">Open company site ↗</a>
+                <button onClick={() => callJson('/api/naukri360/apps/mark-applied', { profile_id: a.profile_id, url: a.url }, 'mark_applied_ext', (r) => r?.ok ? 'Marked applied.' : `Failed: ${r?.error || 'Unknown'}`)} className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Mark applied</button>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+            <div className="font-semibold text-indigo-200 mb-2">Tier-C candidates (score 60–64) — approve for next run ({status?.needs_you?.tier_c?.length ?? 0})</div>
+            {(status?.needs_you?.tier_c || []).length === 0 && <div className="text-slate-500">No Tier-C candidates in current discovery.</div>}
+            {(status?.needs_you?.tier_c || []).map((j: any, i: number) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-white/5">
+                <span className="font-medium text-slate-100">{j.title}</span>
+                <span className="text-slate-400">{j.company} · score {j.score} · {j.profile_id}</span>
+                <a href={j.url} target="_blank" rel="noreferrer" className="ml-auto text-sky-400 hover:underline">Open ↗</a>
+                <button disabled={j.approved} onClick={() => callJson('/api/naukri360/tier-c/approve', { profile_id: j.profile_id, url: j.url }, 'tierc', (r) => r?.ok ? 'Approved for next run.' : `Failed: ${r?.error || 'Unknown'}`)} className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50">
+                  {j.approved ? 'Approved ✓' : 'Approve for next run'}
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

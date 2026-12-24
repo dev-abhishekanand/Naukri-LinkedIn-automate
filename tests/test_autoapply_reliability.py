@@ -193,6 +193,47 @@ class TestAutoApplyBusySkip(unittest.TestCase):
             self.assertEqual(res.get("applied"), 0)
 
 
+class TestNeedsYou(unittest.TestCase):
+    def test_compute_and_mark_applied(self):
+        import dashboard_lib.needsyou as ny
+
+        old_dir_fn = ny.get_profile_storage_dir
+        old_load = ny.load_naukri_profiles
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+
+            def fake_dir(pid):
+                d = base / pid
+                d.mkdir(parents=True, exist_ok=True)
+                return d
+
+            ny.get_profile_storage_dir = fake_dir
+            ny.load_naukri_profiles = lambda: [{"id": "default"}]
+            try:
+                (base / "default").mkdir(parents=True, exist_ok=True)
+                apps = [
+                    {"title": "React Dev", "company": "Acme", "url": "https://x/1", "status": "manual_review", "reason": "not_confirmed", "date": "2026-12-24", "score": 80},
+                    {"title": "FE Dev", "company": "Beta", "url": "https://x/2", "status": "external_apply", "date": "2026-12-24", "score": 72},
+                    {"title": "Old", "company": "Zed", "url": "https://x/3", "status": "applied", "date": "2026-12-23", "score": 90},
+                ]
+                (base / "default" / "applications.json").write_text(json.dumps(apps), encoding="utf-8")
+                (base / "default" / "discovered_jobs.json").write_text(json.dumps({"jobs": [
+                    {"title": "TierC Role", "company": "Gamma", "url": "https://x/4", "score": 62},
+                    {"title": "Seen Role", "company": "Acme", "url": "https://x/1", "score": 63},
+                ]}), encoding="utf-8")
+                out = ny.compute_needs_you()
+                self.assertEqual(out["counts"]["manual_review"], 1)
+                self.assertEqual(out["counts"]["external"], 1)
+                self.assertEqual(out["counts"]["tier_c"], 1)
+                res = ny.mark_app_applied("default", "https://x/1")
+                self.assertTrue(res["ok"])
+                out2 = ny.compute_needs_you()
+                self.assertEqual(out2["counts"]["manual_review"], 0)
+            finally:
+                ny.get_profile_storage_dir = old_dir_fn
+                ny.load_naukri_profiles = old_load
+
+
 class TestLedgerRunControl(unittest.TestCase):
     def test_live_status_and_stop_flag(self):
         import optimizer.ledger as ledger

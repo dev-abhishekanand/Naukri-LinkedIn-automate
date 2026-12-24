@@ -7,6 +7,7 @@ from .analytics import annotate_manual_jobs, compute_daily_focus, compute_reject
 from .constants import APPLIED_JOBS_PATH, CONTACTS_PATH, DAILY_TRACKER_PATH, HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH, INBOX_PATH, INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH, INTERVIEWS_PATH, JOBPITCH_HISTORY_PATH, LI_APPLIED_PATH, LI_MANUAL_PATH, LI_TRACKER_PATH, LOGS_DIR, NAUKRI_EXTERNAL_PATH, OFFERS_PATH, PENDING_QUESTIONS_PATH, RESUME_VARIANTS_PATH, SESSIONS_DIR
 from .crm import _norm_company, build_unified_crm, compute_funnel_analytics
 from .interviews import load_interview_scan_meta
+from .needsyou import compute_needs_you
 from .profile import _get_env_or_profile, load_profile
 from .state import run_state, scheduler_state, state_lock
 from .storage import get_active_resume_path, load_daily_tracker, load_json_list, load_learned_answers, load_manual_jobs
@@ -84,6 +85,7 @@ def build_status_snapshot() -> dict:
     snapshot["daily_focus"] = compute_daily_focus(snapshot["interviews"], crm_items, snapshot["manual_jobs"])
     snapshot["health_check"] = run_session_health_check()
     snapshot["autoapply_health"] = compute_autoapply_health()
+    snapshot["needs_you"] = compute_needs_you()
     snapshot["system_analyzer"] = compute_system_analyzer(snapshot)
     snapshot["naukri360_profiles"] = load_naukri_profiles()
     snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"], profile_id="default")

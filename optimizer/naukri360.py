@@ -1568,6 +1568,11 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
     apps = json.loads(apps_path.read_text(encoding="utf-8")) if apps_path.exists() else []
     seen_urls = {norm_url(a.get("url", "")) for a in apps}
     seen_keys = {job_key(a.get("title", ""), a.get("company", "")) for a in apps}
+    try:
+        _tier_c_items = json.loads((pdir / "tier_c_approved.json").read_text(encoding="utf-8"))
+        tier_c_approved = {norm_url(u) for u in _tier_c_items if isinstance(u, str)} if isinstance(_tier_c_items, list) else set()
+    except Exception:
+        tier_c_approved = set()
     today = datetime.now().strftime("%Y-%m-%d")
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
@@ -1584,7 +1589,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
 
         candidates = [
             j for j in disc.get("jobs", [])
-            if j.get("score", 0) >= threshold
+            if (j.get("score", 0) >= threshold or (60 <= j.get("score", 0) < threshold and norm_url(j.get("url", "")) in tier_c_approved))
             and norm_url(j.get("url", "")) not in seen_urls
             and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
         ]
@@ -1662,7 +1667,8 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                         jd_el = page.locator(".styles_JDC__dang-inner-html__h0K4t, .job-desc, section.job-desc").first
                         full_jd = jd_el.inner_text() if jd_el.count() > 0 else job.get("snippet", "")
                         scored = score_job_0_100(job["title"], full_jd, prof_eff)
-                        if not scored["eligible"] or scored["score"] < threshold:
+                        _tier_c_ok = norm_url(url) in tier_c_approved and scored["score"] >= 60
+                        if not _tier_c_ok and (not scored["eligible"] or scored["score"] < threshold):
                             results["skipped_low_match"] += 1
                             release_claim(profile_id, job.get("title", ""), job.get("company", ""), url, run_id)
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "skipped_low_match", "title": job.get("title"), "company": job.get("company"), "url": url, "score": scored["score"]})
