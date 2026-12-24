@@ -7,7 +7,6 @@ from optimizer.portals import (
     auto_apply_hirist,
     auto_apply_instahyre,
     auto_apply_linkedin,
-    auto_apply_naukri,
 )
 from optimizer.profile_sync import (
     fetch_naukri_inbox,
@@ -23,18 +22,16 @@ def main():
     parser.add_argument("--naukri-only", action="store_true", help="Refresh Naukri profile & dated resume only")
     parser.add_argument("--linkedin-only", action="store_true", help="Refresh LinkedIn profile only")
     parser.add_argument("--naukri-inbox", action="store_true", help="Fetch Naukri recruiter inbox messages")
-    parser.add_argument("--apply-naukri", action="store_true", help="Auto-apply to Naukri jobs")
     parser.add_argument("--apply-linkedin", action="store_true", help="Auto-apply to LinkedIn Easy Apply jobs")
     parser.add_argument("--apply-instahyre", action="store_true", help="Auto-apply to Instahyre jobs")
     parser.add_argument("--apply-hirist", action="store_true", help="Auto-apply to Hirist jobs")
-    parser.add_argument("--apply-all-seq", action="store_true", help="Run Naukri -> LinkedIn -> Instahyre -> Hirist sequentially")
+    parser.add_argument("--apply-all-seq", action="store_true", help="Run LinkedIn -> Instahyre -> Hirist sequentially (Naukri runs via dashboard Naukri360)")
     parser.add_argument("--max-apply", type=int, default=25, help="Max applications")
     parser.add_argument("--job-age", type=int, default=2, help="Max job age in days")
     parser.add_argument("--time-limit", type=int, default=0, help="Cutoff time limit in minutes (0 = no time limit)")
     parser.add_argument("--locations", type=str, default="", help="Comma-separated locations")
     parser.add_argument("--work-mode", type=str, default="", help="Work mode: remote, hybrid, or empty")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode (for CI/GitHub Actions)")
-    parser.add_argument("--dry-run", action="store_true", help="Naukri legacy engine: discover and log would-apply jobs without clicking Apply")
     args = parser.parse_args()
 
     if args.login:
@@ -63,7 +60,7 @@ def main():
 
     if args.apply_all_seq:
         print("[seq-apply] Starting sequential chain: LinkedIn -> Instahyre -> Hirist (target 25 each, no time cutoff)...", flush=True)
-        print("[seq-apply] Naukri is handled by the Naukri360 runner (single-runner lock); legacy Naukri step skipped here. Use --apply-naukri for the legacy engine.", flush=True)
+        print("[seq-apply] Naukri is handled by the dashboard Naukri360 runner (per-account locks); this chain covers the other portals.", flush=True)
         auto_apply_linkedin(profile, **common)
         auto_apply_instahyre(profile, **common)
         auto_apply_hirist(profile, **common)
@@ -77,9 +74,6 @@ def main():
         return
     if args.apply_linkedin:
         auto_apply_linkedin(profile, **common)
-        return
-    if args.apply_naukri:
-        auto_apply_naukri(profile, **common, dry_run=args.dry_run)
         return
 
     dated_resume = make_dated_resume()

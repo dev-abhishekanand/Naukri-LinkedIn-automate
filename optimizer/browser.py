@@ -58,16 +58,6 @@ def login_portal(portal: str):
         print(f"[{portal}] Session saved.")
 
 
-def _profile_str(profile: dict, *keys, default: str = "") -> str:
-    for k in keys:
-        v = profile.get(k)
-        if v is not None and str(v).strip() != "" and str(v).strip() != "0 days":
-            return str(v).strip()
-        if v is not None and str(v).strip() == "0":
-            return "0"
-    return default
-
-
 def find_naukri_apply_button(page):
     """Locate Naukri's own Apply button, preferring stable selectors."""
     for sel in (
@@ -118,59 +108,6 @@ def naukri_apply_confirmed(page):
         except Exception:
             pass
     return False, "not_confirmed"
-
-
-def answer_naukri_questionnaire(job_page, profile: dict):
-    drawer = job_page.locator(".chatbot_Drawer, .botItem, div[class*='chatbot']").first
-    if drawer.count() == 0:
-        return
-    exp = (
-        _profile_str(profile, "total_experience_years", "experience_years", default="")
-        or "3.5"
-    )
-    notice = _profile_str(profile, "notice_period", default="")
-    if not notice:
-        days = profile.get("notice_period_days")
-        notice = f"{days} days" if days is not None else "15 days"
-    curr_ctc = _profile_str(profile, "current_ctc", "current_ctc_lpa", default="10")
-    exp_ctc = _profile_str(profile, "expected_ctc", "expected_ctc_lpa", default="16")
-
-    for _ in range(6):
-        inp = job_page.locator(".chatbot_Drawer input:visible, .chatbot_Drawer textarea:visible").first
-        if inp.count() == 0:
-            # Handle radio/chip options inside Naukri chatbot drawer
-            opt = job_page.locator(".chatbot_Drawer label:has-text('Yes'), .chatbot_Drawer .ssrc__radio-btn-container label, .chatbot_Drawer .chipsContainer button").first
-            if opt.count() > 0:
-                try:
-                    opt.click()
-                    job_page.wait_for_timeout(600)
-                    save_btn = job_page.locator(".chatbot_Drawer button:has-text('Save'), .chatbot_Drawer .sendMsg").first
-                    if save_btn.count() > 0:
-                        save_btn.click()
-                        job_page.wait_for_timeout(900)
-                    continue
-                except Exception:
-                    pass
-            break
-        q_text = job_page.locator(".chatbot_Drawer").inner_text().lower()
-        val = exp
-        if "notice" in q_text or "last working" in q_text or "lwd" in q_text:
-            val = notice
-        elif "expected" in q_text or "ectc" in q_text:
-            val = exp_ctc
-        elif "current" in q_text or "ctc" in q_text or "salary" in q_text:
-            val = curr_ctc
-        elif "location" in q_text or "city" in q_text:
-            val = "Bengaluru"
-        inp.fill(val)
-        job_page.wait_for_timeout(400)
-        save_btn = job_page.locator(".chatbot_Drawer button:has-text('Save'), .chatbot_Drawer .sendMsg").first
-        if save_btn.count() > 0:
-            save_btn.click()
-            job_page.wait_for_timeout(1000)
-        else:
-            inp.press("Enter")
-            job_page.wait_for_timeout(1000)
 
 
 def answer_linkedin_modal(page, profile: dict):
