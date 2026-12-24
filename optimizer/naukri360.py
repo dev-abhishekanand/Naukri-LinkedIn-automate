@@ -1570,7 +1570,7 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
             break
         q_txt = (drawer.inner_text() or "").strip()
         q_low = q_txt.lower()
-        if "successfully" in q_low or "applied" in q_low:
+        if "successfully" in q_low or "applied" in q_low or "thank you for your responses" in q_low or "thanks for your responses" in q_low:
             return True
 
         # Match against the latest question only (last lines of the drawer),
@@ -1586,22 +1586,25 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
                 ans = str(v).strip()
                 break
         if ans is None:
-            if any(w in q_scope for w in ("total experience", "years of experience", "how many years", "experience do you have")):
-                ans = exp_str
-            elif "notice period" in q_scope or "how soon" in q_scope:
-                ans = notice_str
-            elif "face-to-face" in q_scope or "face to face" in q_scope or "attend" in q_scope and ("interview" in q_scope or "bangalore" in q_scope or "bengaluru" in q_scope):
-                ans = "Yes"
+            # Most-specific branches first: the drawer text accumulates the
+            # whole conversation, so generic exp/notice keywords from older
+            # questions must not hijack the latest question.
+            if "current location" in q_scope or "present location" in q_scope:
+                ans = str((prof.get("preferred_locations") or ["Bengaluru"])[0])
             elif "linkedin" in q_scope and qa_cfg.get("linkedin_url"):
                 ans = str(qa_cfg.get("linkedin_url")).strip()
-            elif "current location" in q_scope or "present location" in q_scope:
-                ans = str((prof.get("preferred_locations") or ["Bengaluru"])[0])
-            elif "relocate" in q_scope or "residing" in q_scope or "comfortable working" in q_scope or "work from office" in q_scope:
-                ans = "Yes"
             elif "current ctc" in q_scope and curr_ctc_str:
                 ans = curr_ctc_str
             elif "expected ctc" in q_scope and exp_ctc_str:
                 ans = exp_ctc_str
+            elif "face-to-face" in q_scope or "face to face" in q_scope or "attend" in q_scope and ("interview" in q_scope or "bangalore" in q_scope or "bengaluru" in q_scope):
+                ans = "Yes"
+            elif "relocate" in q_scope or "residing" in q_scope or "comfortable working" in q_scope or "work from office" in q_scope:
+                ans = "Yes"
+            elif "notice period" in q_scope or "how soon" in q_scope:
+                ans = notice_str
+            elif any(w in q_scope for w in ("total experience", "years of experience", "how many years", "experience do you have")):
+                ans = exp_str
 
         if ans is not None:
             for _attempt in range(3):
