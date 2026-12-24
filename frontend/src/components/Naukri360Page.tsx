@@ -11,7 +11,7 @@ interface Naukri360PageProps {
 
 export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh, post, pitchSeed }) => {
   const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('naukri360');
-  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles' | 'jd' | 'inbox'>('discovery');
+  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles' | 'act'>('discovery');
   const [selectedPid, setSelectedPid] = useState('default');
   const [busyAction, setBusyAction] = useState<string>('');
   const [actionMsg, setActionMsg] = useState('');
@@ -24,7 +24,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
 
   useEffect(() => {
     if (pitchSeed) {
-      setTab('jd');
+      setTab('act');
       setJdText(pitchSeed.jd_text);
       setJdCompany(pitchSeed.company || '');
       setJdRole(pitchSeed.role || '');
@@ -224,12 +224,11 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
           <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
           <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-white/10 text-xs">
             {[
-              { id: 'discovery', label: '1 · Auto-Apply & Resumes' },
-              { id: 'audit', label: '2 · Overhaul & Audit (13)' },
-              { id: 'sim', label: '3 · Resdex Sim' },
-              { id: 'profiles', label: `4 · Profiles (${profiles.length})` },
-              { id: 'jd', label: '5 · JD Analyzer' },
-              { id: 'inbox', label: `Needs You (${status?.needs_you?.counts?.total ?? 0})` },
+              { id: 'discovery', label: 'Jobs & Auto-Apply' },
+              { id: 'audit', label: 'Profile Overhaul' },
+              { id: 'sim', label: 'Resdex Sim' },
+              { id: 'profiles', label: `Accounts (${profiles.length})` },
+              { id: 'act', label: `Act · Needs You (${status?.needs_you?.counts?.total ?? 0})` },
             ].map((t) => (
               <button
                 key={t.id}
@@ -399,7 +398,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
         </div>
       )}
 
-      {tab === 'inbox' && (
+      {tab === 'act' && (
         <div className="space-y-4 text-xs">
           <div className="bg-slate-900/70 border border-amber-500/30 rounded-xl p-4">
             <div className="font-semibold text-amber-200 mb-2">Pending screening questions ({status?.needs_you?.pending_questions?.length ?? 0})</div>
@@ -456,7 +455,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
         </div>
       )}
 
-      {tab === 'jd' && (
+      {tab === 'act' && (
         <div className="space-y-4 text-xs">
           <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
             <div className="font-semibold text-indigo-200">JD Analyzer — paste a job description, get ATS score, keyword gaps, tailored bullets &amp; outreach draft</div>
@@ -690,10 +689,15 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
         <div className="space-y-4 text-xs">
           <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="font-semibold text-sm">30/Day Job Discovery &amp; Match-Guarded Auto-Apply</div>
+              <div className="font-semibold text-sm">Job Discovery &amp; Match-Guarded Auto-Apply</div>
               <div className="text-slate-400">
-                Funnel: Discovered {discovery.funnel?.discovered ?? 0} → Unique {discovery.funnel?.unique ?? 0} → Eligible (70+) {discovery.funnel?.eligible ?? 0} → Manual Review {discovery.funnel?.manual_review ?? 0} → Rejected {discovery.funnel?.rejected ?? 0}
+                Funnel: Discovered {discovery.funnel?.discovered ?? 0} → Unique {discovery.funnel?.unique ?? 0} → Eligible (65+) {discovery.funnel?.eligible ?? 0} → Manual Review {discovery.funnel?.manual_review ?? 0} → Rejected {discovery.funnel?.rejected ?? 0}
               </div>
+              {discovery.funnel?.score_histogram && (
+                <div className="text-slate-500 mt-0.5">
+                  Score bands: 85+ {discovery.funnel.score_histogram['85_plus'] ?? 0} · 70–84 {discovery.funnel.score_histogram['70_84'] ?? 0} · 65–69 {discovery.funnel.score_histogram['65_69'] ?? 0} · 60–64 {discovery.funnel.score_histogram['60_64'] ?? 0} · &lt;60 {discovery.funnel.score_histogram['below_60'] ?? 0}
+                </div>
+              )}
             </div>
             <div className="flex gap-2">
               <button
@@ -708,14 +712,14 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
                 onClick={runAutoApply}
                 className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-50"
               >
-                {busyAction === 'apply' ? 'Auto-Applying...' : 'Run 30/Day Auto-Apply'}
+                {busyAction === 'apply' ? 'Auto-Applying...' : 'Run Auto-Apply (this account)'}
               </button>
               <button
                 disabled={!!busyAction}
                 onClick={runAutoApplyAll}
                 className="h-9 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold disabled:opacity-50"
               >
-                {busyAction === 'apply_all' ? 'Running 60/Day...' : 'Run 60/Day (All Profiles)'}
+                {busyAction === 'apply_all' ? 'Starting...' : 'Run All Accounts'}
               </button>
             </div>
           </div>

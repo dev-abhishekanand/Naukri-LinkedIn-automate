@@ -46,9 +46,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Today&apos;s Action Center</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Today</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Start with Step 1 → Step 3 below. Analytics and raw logs stay collapsed until you need them.
+            Daily flow first — stats and moves collapsed below until you need them.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -162,43 +162,28 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Applied Today</div>
-          <div className="text-2xl font-bold text-emerald-400 mt-1">{totalToday} / 100</div>
-        </div>
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Manual Apply Queue</div>
-          <div className="text-2xl font-bold text-amber-400 mt-1">{totalManual}</div>
-        </div>
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
-          <div className="text-xs text-slate-400">Readiness Score</div>
-          <div className="text-2xl font-bold text-sky-400 mt-1">{status?.system_analyzer?.readiness_score ?? 0}%</div>
-        </div>
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400">Auto-Schedule</span>
-            <button onClick={onOpenSchedule} className="text-[11px] text-indigo-400 hover:underline">
-              Pipeline →
-            </button>
-          </div>
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+        <span className="text-slate-300">Applied today <strong className="text-emerald-400">{totalToday} / 100</strong></span>
+        <span className="text-slate-300">Manual queue <strong className="text-amber-400">{totalManual}</strong></span>
+        <span className="text-slate-300">Readiness <strong className="text-sky-400">{status?.system_analyzer?.readiness_score ?? 0}%</strong></span>
+        <span className="flex items-center gap-2 ml-auto">
+          <span className="text-slate-400">Auto-schedule</span>
           <button
             onClick={() => post('/api/scheduler/toggle')}
-            className={`mt-1.5 px-3 py-1 rounded-lg text-xs font-semibold ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
               status?.scheduler?.enabled
                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                 : 'bg-slate-800 text-slate-400 border border-white/10'
             }`}
           >
-            {status?.scheduler?.enabled ? 'ON (8:45 AM IST)' : 'OFF'}
+            {status?.scheduler?.enabled ? 'ON' : 'OFF'}
           </button>
-          <div className="text-[10px] text-slate-400 mt-1.5 space-y-0.5">
-            <div>Completed today: {(status?.scheduler?.completed_today || []).length}</div>
-            {Object.entries(status?.scheduler?.failed || {}).map(([k, v]: [string, any]) => (
-              <div key={k} className="text-rose-300">Failed: {k} — {String(v)}</div>
-            ))}
-          </div>
-        </div>
+          <span className="text-slate-500">done today {(status?.scheduler?.completed_today || []).length}</span>
+          <button onClick={onOpenSchedule} className="text-[11px] text-indigo-400 hover:underline">Pipeline →</button>
+        </span>
+        {Object.entries(status?.scheduler?.failed || {}).map(([k, v]: [string, any]) => (
+          <span key={k} className="text-rose-300">Failed: {k} — {String(v)}</span>
+        ))}
       </div>
 
       {(status?.daily_focus?.length ?? 0) > 0 && !isHidden('roi_moves') && (
@@ -210,7 +195,9 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <DeleteBtn onClick={() => hide('roi_moves')} title="Hide Top 5 ROI Moves" />
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
+          <details>
+            <summary className="cursor-pointer text-slate-400 hover:text-slate-200 font-medium">Show today's moves</summary>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs mt-2">
             {status?.daily_focus?.map((mv, idx) => !isHidden(`roi_${idx}`) && (
               <div
                 key={idx}
@@ -227,7 +214,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
                 <DeleteBtn onClick={() => hide(`roi_${idx}`)} title="Hide move" />
               </div>
             ))}
-          </div>
+            </div>
+          </details>
         </div>
       )}
 

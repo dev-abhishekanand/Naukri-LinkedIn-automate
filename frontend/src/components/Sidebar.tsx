@@ -44,7 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <nav className="space-y-1 text-xs">
           <div className="px-3 pb-1 text-[10px] uppercase tracking-wider text-amber-400 font-semibold">
-            1 · Do First Today
+            Today
           </div>
           <button
             onClick={() => setPage('overview')}
@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               page === 'overview' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'
             }`}
           >
-            <span>Today&apos;s Action Center</span>
+            <span>Today</span>
             <span className="text-[11px] opacity-85">{totalToday}</span>
           </button>
 
@@ -79,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-sky-400 font-semibold">
-            2 · Daily Apply Engines
+            Apply engines
           </div>
           <button
             onClick={() => setPage('naukri360')}
@@ -130,11 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           ))}
 
-          <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
-            3 · Outreach
-          </div>
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-            3 · Setup &amp; Diagnostics
+            Setup
           </div>
           <button
             onClick={() => setPage('pipeline')}

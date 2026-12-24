@@ -156,23 +156,11 @@ export const PipelinePage: React.FC<PipelinePageProps> = ({
 
       {fuMsg && <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl px-4 py-2 text-xs">{fuMsg}</div>}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3">
-          <div className="text-slate-400">Total Pipeline</div>
-          <div className="text-xl font-bold mt-0.5">{crmJobs.length}</div>
-        </div>
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3">
-          <div className="text-slate-400">Active Interviews / Tests</div>
-          <div className="text-xl font-bold text-emerald-400 mt-0.5">{interviewingCount}</div>
-        </div>
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3">
-          <div className="text-slate-400">Follow-Ups Due (7+ Days)</div>
-          <div className="text-xl font-bold text-amber-400 mt-0.5">{staleCount}</div>
-        </div>
-        <div className="bg-slate-900/70 border border-white/10 rounded-xl p-3">
-          <div className="text-slate-400">Offers</div>
-          <div className="text-xl font-bold text-teal-300 mt-0.5">{crmJobs.filter((j) => j.stage === 'Offer').length}</div>
-        </div>
+      <div className="bg-slate-900/70 border border-white/10 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+        <span className="text-slate-300">Pipeline <strong className="text-white">{crmJobs.length}</strong></span>
+        <span className="text-slate-300">Interviews/tests <strong className="text-emerald-400">{interviewingCount}</strong></span>
+        <span className="text-slate-300">Follow-ups due <strong className="text-amber-400">{staleCount}</strong></span>
+        <span className="text-slate-300">Offers <strong className="text-teal-300">{crmJobs.filter((j) => j.stage === 'Offer').length}</strong></span>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
