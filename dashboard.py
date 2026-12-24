@@ -83,7 +83,7 @@ from dashboard_lib.digest import create_gmail_draft, send_morning_digest
 from dashboard_lib.interviews import load_interview_scan_meta, _decode_mime_header, _extract_email_body, _fallback_classify_interview_email, reanalyze_existing_interviews, _classify_interview_email, scan_gmail_interviews
 from dashboard_lib.crm import _load_crm_overrides, _save_crm_overrides, _norm_company, build_unified_crm, compute_funnel_analytics
 from dashboard_lib.analytics import generate_company_prep, calculate_indian_ctc, score_ghost_job, classify_company_type, annotate_manual_jobs, compute_skill_gaps, compute_rejection_insights, compute_daily_focus
-from dashboard_lib.system import run_session_health_check, build_backup_zip_bytes, compute_system_analyzer
+from dashboard_lib.system import run_session_health_check, build_backup_zip_bytes, compute_system_analyzer, compute_autoapply_health
 from dashboard_lib.freelance import load_freelance_portfolio, render_portfolio_html, build_freelance_smart_plan, analyze_freelance_lead, scan_remote_freelance_boards
 from dashboard_lib.telegram import _extract_telegram_msg_links, scan_telegram_channels, tg_send_code, tg_verify_code, tg_list_dialogs
 from dashboard_lib.ats import load_ats_watchlist, scan_ats_radar

@@ -4,7 +4,9 @@ from urllib.parse import quote_plus
 
 from playwright.sync_api import sync_playwright
 
-from .browser import answer_linkedin_modal, answer_naukri_questionnaire, launch_context
+from .browser import answer_linkedin_modal, answer_naukri_questionnaire, find_naukri_apply_button, launch_context, naukri_apply_confirmed
+from .ledger import append_run_event
+from .runlock import naukri_apply_lock
 from .config import (
     APPLIED_JOBS_PATH,
     HIRIST_APPLIED_PATH,
@@ -38,7 +40,7 @@ def _is_within_two_days(posted_text: str) -> bool:
     return any(k in t for k in ("just now", "just posted", "few hours", "today", "hour", "minute", "1 day", "2 days", "1d", "2d"))
 
 
-def auto_apply_naukri(
+def _auto_apply_naukri_impl(
     profile: dict,
     max_apply: int = 25,
     max_age_days: int = 2,
@@ -46,11 +48,20 @@ def auto_apply_naukri(
     work_mode: str = "",
     time_limit_minutes: int = 0,
     headless: bool = False,
+    dry_run: bool = False,
 ) -> int:
+    import uuid
+
+    run_id = uuid.uuid4().hex[:12]
     deadline = (time.time() + time_limit_minutes * 60) if time_limit_minutes and time_limit_minutes > 0 else float("inf")
     roles = profile.get("target_roles") or ["React Developer", "Frontend Developer"]
     locations = locations_override or ["india"]
     applied_count = 0
+    try:
+        exp_param = max(1, int(float(profile.get("total_experience_years") or profile.get("experience_years") or 3.5)))
+    except Exception:
+        exp_param = 3
+    append_run_event({"event": "run_started", "engine": "legacy_naukri", "run_id": run_id, "dry_run": bool(dry_run), "target": max_apply, "experience_param": exp_param})
     seen_urls, seen_keys = load_seen_history([APPLIED_JOBS_PATH, MANUAL_JOBS_PATH, NAUKRI_EXTERNAL_PATH])
 
     _plog("naukri", f"[naukri-apply] Starting auto-apply (posted <= {max_age_days} days, target {max_apply}, locations={locations}, sort=date)...")
@@ -71,12 +82,13 @@ def auto_apply_naukri(
                         if applied_count >= max_apply or time.time() >= deadline:
                             break
                         page_suffix = f"-{page_num}" if page_num > 1 else ""
-                        search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}{page_suffix}?jobAge={max_age_days}&experience=4&sort=date{wfh_param}"
+                        search_url = f"https://www.naukri.com/{role_slug}-jobs-in-{loc_slug}{page_suffix}?jobAge={max_age_days}&experience={exp_param}&sort=date{wfh_param}"
                         _plog("naukri", f"[naukri-apply] Searching (p{page_num}): {search_url}")
                         page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
                         page.wait_for_timeout(2000)
                         if "access denied" in (page.title() or "").lower():
                             _plog("naukri", "[naukri-apply] Access Denied / rate-limited by Naukri — stopping early to protect session.")
+                            append_run_event({"event": "run_finished", "engine": "legacy_naukri", "run_id": run_id, "applied": applied_count, "reason": "access_denied", "dry_run": bool(dry_run)})
                             return applied_count
                         try:
                             page.wait_for_selector(".cust-job-tuple, .srp-jobtuple-wrapper, [data-job-id]", timeout=10000)
@@ -126,44 +138,108 @@ def auto_apply_naukri(
                             try:
                                 job_page.goto(href, wait_until="domcontentloaded", timeout=20000)
                                 job_page.wait_for_timeout(1200)
+                                try:
+                                    job_page.wait_for_selector(
+                                        "#apply-button, button.apply-button, button:text-is('Apply'), button:has-text('Apply on company site')",
+                                        timeout=8000,
+                                    )
+                                except Exception:
+                                    pass
                                 ext_btn = job_page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
                                 if ext_btn.count() > 0:
                                     ext_href = ext_btn.get_attribute("href") or href
                                     mark_seen(href, title, company)
                                     add_naukri_external_job(title, company, ext_href, posted_txt, "Apply on company site", score)
                                     _plog("naukri", f"[naukri-apply] External Apply ({score}/5 ★): {title} ({company})")
+                                    append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "external", "title": title, "company": company, "url": href, "score": score})
                                     continue
-                                apply_btn = job_page.locator("#apply-button, button:has-text('Apply'):visible").first
-                                if apply_btn.count() > 0:
-                                    apply_btn.click()
-                                    job_page.wait_for_timeout(1500)
-                                    answer_naukri_questionnaire(job_page, profile)
-                                    if "naukri.com" not in job_page.url:
-                                        mark_seen(href, title, company)
-                                        add_naukri_external_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site", score)
-                                        _plog("naukri", f"[naukri-apply] External Apply (3rd-party, {score}/5 ★): {title} ({company})")
-                                    else:
+                                apply_btn = find_naukri_apply_button(job_page)
+                                btn_text = ""
+                                if apply_btn is not None:
+                                    try:
+                                        btn_text = (apply_btn.inner_text() or "").strip().lower()
+                                    except Exception:
+                                        btn_text = ""
+                                if apply_btn is None:
+                                    add_manual_job(title, company, href, posted_txt, "Manual apply required: apply button not found", score)
+                                    _plog("naukri", f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
+                                    append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "manual_review", "reason": "apply_button_not_found", "title": title, "company": company, "url": href, "score": score})
+                                    continue
+                                if btn_text.startswith("applied"):
+                                    mark_seen(href, title, company)
+                                    _plog("naukri", f"[naukri-apply] Already applied, skipping: {title} ({company})")
+                                    append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "already_applied", "title": title, "company": company, "url": href, "score": score})
+                                    continue
+                                if dry_run:
+                                    applied_count += 1
+                                    _plog("naukri", f"[naukri-apply][dry-run] Would apply ({score}/5 ★): {title} ({company})")
+                                    append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "dry_run_would_apply", "title": title, "company": company, "url": href, "score": score})
+                                    continue
+                                apply_btn.click(timeout=5000)
+                                job_page.wait_for_timeout(1500)
+                                answer_naukri_questionnaire(job_page, profile)
+                                if "naukri.com" not in job_page.url:
+                                    mark_seen(href, title, company)
+                                    add_naukri_external_job(title, company, job_page.url, posted_txt, "Redirected to 3rd-party site", score)
+                                    _plog("naukri", f"[naukri-apply] External Apply (3rd-party, {score}/5 ★): {title} ({company})")
+                                    append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "external", "reason": "redirected_3p", "title": title, "company": company, "url": href, "score": score})
+                                else:
+                                    confirmed, creason = naukri_apply_confirmed(job_page)
+                                    if confirmed:
+                                        add_applied_job(title, company, href, posted_txt, score)
                                         applied_count += 1
                                         mark_seen(href, title, company)
-                                        add_applied_job(title, company, href, posted_txt, score)
                                         _plog("naukri", f"[naukri-apply] ({applied_count}/{max_apply}) Applied ({score}/5 ★): {title}")
-                                else:
-                                    add_manual_job(title, company, href, posted_txt, "Manual apply required", score)
-                                    _plog("naukri", f"[naukri-apply] Saved to Manual Apply ({score}/5 ★): {title} ({company})")
-                            except Exception:
-                                add_manual_job(title, company, href, posted_txt, "Could not auto-apply", score)
+                                        append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "applied", "reason": creason, "title": title, "company": company, "url": href, "score": score})
+                                    else:
+                                        add_manual_job(title, company, href, posted_txt, f"Apply clicked but not confirmed ({creason})", score)
+                                        _plog("naukri", f"[naukri-apply] Not confirmed, queued manual ({score}/5 ★): {title} ({company})")
+                                        append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "manual_review", "reason": creason, "title": title, "company": company, "url": href, "score": score})
+                            except Exception as exc:
+                                add_manual_job(title, company, href, posted_txt, f"Could not auto-apply: {type(exc).__name__}: {exc}"[:160], score)
+                                append_run_event({"event": "job_outcome", "engine": "legacy_naukri", "run_id": run_id, "outcome": "failed", "reason": f"{type(exc).__name__}: {exc}"[:200], "title": title, "company": company, "url": href, "score": score})
                             finally:
                                 job_page.close()
 
             _plog("naukri", f"[naukri-apply] Done. Total applied: {applied_count}")
+            append_run_event({"event": "run_finished", "engine": "legacy_naukri", "run_id": run_id, "applied": applied_count, "dry_run": bool(dry_run)})
             return applied_count
         except Exception as exc:
             SCREENSHOTS_DIR.mkdir(exist_ok=True)
             page.screenshot(path=str(SCREENSHOTS_DIR / "naukri_apply_error.png"))
             print(f"[naukri-apply] ERROR: {exc}")
+            append_run_event({"event": "run_finished", "engine": "legacy_naukri", "run_id": run_id, "applied": applied_count, "reason": f"{type(exc).__name__}: {exc}"[:200], "dry_run": bool(dry_run)})
             return applied_count
         finally:
             ctx.close()
+
+
+def auto_apply_naukri(
+    profile: dict,
+    max_apply: int = 25,
+    max_age_days: int = 2,
+    locations_override: list[str] | None = None,
+    work_mode: str = "",
+    time_limit_minutes: int = 0,
+    headless: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """Legacy Naukri auto-apply, guarded by the shared single-runner lock."""
+    with naukri_apply_lock() as acquired:
+        if not acquired:
+            _plog("naukri", "[naukri-apply] Another Naukri apply run is already in progress; skipping this trigger.")
+            append_run_event({"event": "run_finished", "engine": "legacy_naukri", "run_id": "", "applied": 0, "reason": "apply_lock_busy", "dry_run": bool(dry_run)})
+            return 0
+        return _auto_apply_naukri_impl(
+            profile,
+            max_apply=max_apply,
+            max_age_days=max_age_days,
+            locations_override=locations_override,
+            work_mode=work_mode,
+            time_limit_minutes=time_limit_minutes,
+            headless=headless,
+            dry_run=dry_run,
+        )
 
 
 def auto_apply_linkedin(

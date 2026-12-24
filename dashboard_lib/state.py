@@ -24,7 +24,7 @@ scheduler_state = {
     "last_slot": "",
     "slots": [
         {"time": "08:45 IST", "label": "Profile & Resume Optimize Only"},
-        {"time": "09:00 IST", "label": "Sequential Auto-Apply (Naukri → LinkedIn → Instahyre → Hirist, 25 each)"},
+        {"time": "09:00 IST", "label": "Naukri360 Auto-Apply + Sequential Portal Apply (LinkedIn → Instahyre → Hirist, 25 each)"},
         {"time": "09:05 IST", "label": "Daily Morning Digest (after sequential chain)"},
         {"time": "20:00 IST", "label": "Evening Gmail Interview & Assessment Scan"},
     ],

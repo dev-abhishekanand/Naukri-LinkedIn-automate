@@ -136,3 +136,20 @@ def compute_system_analyzer(snapshot: dict) -> dict:
         "analyzed_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
 
+
+def compute_autoapply_health() -> dict:
+    """Recent auto-apply run summaries from the run ledger (P2 observability)."""
+    from optimizer.ledger import read_recent_run_summaries
+
+    recent = read_recent_run_summaries(limit=5)
+    last = recent[0] if recent else None
+    return {
+        "recent_runs": recent,
+        "last_run": last,
+        "last_engine": (last or {}).get("engine"),
+        "last_profile_id": (last or {}).get("profile_id"),
+        "last_applied": (last or {}).get("applied"),
+        "last_reason": (last or {}).get("reason"),
+        "last_at": (last or {}).get("ts"),
+    }
+

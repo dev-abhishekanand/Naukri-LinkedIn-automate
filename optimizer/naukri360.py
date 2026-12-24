@@ -26,6 +26,20 @@ def _session_lock(session_name: str) -> threading.RLock:
         return _SESSION_LOCKS[session_name]
 
 
+def _save_profile_apps(apps_path: Path, apps: list) -> None:
+    """Persist profile applications atomically (called after every job)."""
+    from .storage import atomic_write_json
+
+    atomic_write_json(apps_path, apps[-500:])
+
+
+def _naukri_session_expired(page) -> bool:
+    try:
+        return "nlogin" in (page.url or "").lower()
+    except Exception:
+        return False
+
+
 def _ordinal_day(day: int) -> str:
     if 11 <= (day % 100) <= 13:
         return f"{day}th"
@@ -689,6 +703,16 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
     pdir = get_profile_storage_dir(profile_id)
     disc_path = pdir / "discovered_jobs.json"
     sess_name = prof.get("session_name") or "naukri"
+    try:
+        _exp_param = max(1, int(float(prof.get("experience_years") or prof.get("total_experience_years") or 3.5)))
+    except Exception:
+        _exp_param = 3
+    _loc_slug = ""
+    for _loc in (prof.get("preferred_locations") or []):
+        _ls = str(_loc).strip().lower().replace(" ", "-")
+        if _ls and _ls not in ("remote", "india", "all-india", "work-from-home"):
+            _loc_slug = _ls
+            break
 
     raw_found: list[dict] = []
     with _session_lock(sess_name):
@@ -782,7 +806,11 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             if len(raw_found) >= max_items:
                                 break
                             pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
-                            s_url = f"https://www.naukri.com/{slug}-jobs{pg_suffix}?k={q.replace(' ', '%20')}&experience=4&jobAge={age_days}"
+                            if age_days == 3 and _loc_slug:
+                                base = f"{slug}-jobs-in-{_loc_slug}{pg_suffix}"
+                            else:
+                                base = f"{slug}-jobs{pg_suffix}"
+                            s_url = f"https://www.naukri.com/{base}?k={q.replace(' ', '%20')}&experience={_exp_param}&jobAge={age_days}"
                             if not _safe_goto(s_url, 2400):
                                 continue
                             _scroll_to_bottom()
@@ -1406,8 +1434,10 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
     """Answer known screening questions from profile/qa_bank; log unknown questions without guessing."""
     qa_cfg = load_profile()
     qa_bank = qa_cfg.get("qa_bank") or {}
-    exp_str = str(prof.get("experience_years") or qa_cfg.get("experience_years") or 3.8)
+    exp_str = str(prof.get("experience_years") or qa_cfg.get("total_experience_years") or qa_cfg.get("experience_years") or 3.8)
     notice_str = str(prof.get("notice_period") or qa_cfg.get("notice_period") or "15 days")
+    curr_ctc_str = str(prof.get("current_ctc") or qa_cfg.get("current_ctc_lpa") or qa_cfg.get("current_ctc") or "").strip()
+    exp_ctc_str = str(prof.get("expected_ctc") or qa_cfg.get("expected_ctc_lpa") or qa_cfg.get("expected_ctc") or "").strip()
 
     for _ in range(8):
         drawer = page.locator(".chatbot_Drawer, .drawer-wrapper, [class*='chatbot']").first
@@ -1418,24 +1448,29 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
         if "successfully" in q_low or "applied" in q_low:
             return True
 
+        # Match against the latest question only (last lines of the drawer),
+        # not the whole conversation history.
+        qa_lines = [ln.strip() for ln in q_low.splitlines() if ln.strip()]
+        q_scope = " ".join(qa_lines[-2:]) if qa_lines else q_low
+
         answered = False
         # Check qa_bank substring match first
         ans = None
         for k, v in qa_bank.items():
-            if k.lower() in q_low and str(v).strip():
+            if k.lower() in q_scope and str(v).strip():
                 ans = str(v).strip()
                 break
         if ans is None:
-            if any(w in q_low for w in ("total experience", "years of experience", "react", "frontend", "next.js", "typescript", "javascript")):
+            if any(w in q_scope for w in ("total experience", "years of experience", "how many years", "experience do you have")):
                 ans = exp_str
-            elif "notice period" in q_low or "how soon" in q_low:
+            elif "notice period" in q_scope or "how soon" in q_scope:
                 ans = notice_str
-            elif "relocate" in q_low or "comfortable working" in q_low or "work from office" in q_low:
+            elif "relocate" in q_scope or "comfortable working" in q_scope or "work from office" in q_scope:
                 ans = "Yes"
-            elif "current ctc" in q_low and str(prof.get("current_ctc") or "").strip():
-                ans = str(prof["current_ctc"]).strip()
-            elif "expected ctc" in q_low and str(prof.get("expected_ctc") or "").strip():
-                ans = str(prof["expected_ctc"]).strip()
+            elif "current ctc" in q_scope and curr_ctc_str:
+                ans = curr_ctc_str
+            elif "expected ctc" in q_scope and exp_ctc_str:
+                ans = exp_ctc_str
 
         if ans is not None:
             txt_inp = drawer.locator("input[type='text'], input[type='number'], textarea, [contenteditable='true']").last
@@ -1466,7 +1501,13 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
     return "applied" in (page.inner_text("body") or "").lower()
 
 
-def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None) -> dict:
+def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False) -> dict:
+    import uuid
+
+    from .browser import find_naukri_apply_button, naukri_apply_confirmed
+    from .ledger import append_run_event
+
+    run_id = uuid.uuid4().hex[:12]
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
     from .storage import add_applied_job, add_naukri_external_job, job_key, log_portal_line, norm_url
@@ -1487,7 +1528,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
     global_companies = _load_global_companies()
-    results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0}
+    results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0, "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False}
 
     with _session_lock(sess):
         try:
@@ -1499,27 +1540,42 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
 
         candidates = [
             j for j in disc.get("jobs", [])
-            if j.get("score", 0) >= 60
+            if j.get("score", 0) >= threshold
             and norm_url(j.get("url", "")) not in seen_urls
             and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
         ]
-        log_portal_line("naukri", f"[naukri360:{profile_id}] Discovered {len(disc.get('jobs', []))} >=60 React jobs; {len(candidates)} unseen candidates to check.")
+        log_portal_line("naukri", f"[naukri360:{profile_id}] Discovered {len(disc.get('jobs', []))} >={threshold} React jobs; {len(candidates)} unseen candidates to check.")
+        append_run_event({"event": "run_started", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), "mode": mode, "target": target, "threshold": threshold, "candidates": len(candidates)})
 
         if mode == "discovery_only":
-            return {"ok": True, "mode": mode, "discovered": len(candidates), **results}
+            append_run_event({"event": "run_finished", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), "reason": "discovery_only", **results})
+            return {"ok": True, "mode": mode, "discovered": len(candidates), "run_id": run_id, "dry_run": bool(dry_run), **results}
 
         with sync_playwright() as p:
             ctx = launch_context(p, sess, headless=False)
             page = ctx.new_page()
             try:
+                # Login preflight: an expired session must fail loudly,
+                # not silently apply to nothing.
+                try:
+                    page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=25000)
+                    page.wait_for_timeout(1500)
+                except Exception:
+                    pass
+                if _naukri_session_expired(page):
+                    results["session_expired"] = True
+                    log_portal_line("naukri", f"[naukri360:{profile_id}] Session expired (redirected to login); aborting run. Reconnect the profile session.")
+                    append_run_event({"event": "run_finished", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), "reason": "session_expired", **results})
+                    return {"ok": False, "error": "session_expired", "profile_id": profile_id, "mode": mode, "target": target, "run_id": run_id, "dry_run": bool(dry_run), **results}
                 idx = 0
                 extra_added = 0
-                while idx < len(candidates) and (applied_today + results["applied"] < target):
+                while idx < len(candidates) and (applied_today + results["applied"] + results["dry_run"] < target):
                     job = candidates[idx]
                     idx += 1
                     ck = _norm_company(job.get("company", ""))
                     if ck and ck in global_companies:
                         results["skipped_company_dup"] += 1
+                        append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "skipped_company_dup", "title": job.get("title"), "company": job.get("company"), "url": job.get("url")})
                         continue
                     url = job.get("url", "")
                     if not url:
@@ -1529,7 +1585,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                         page.wait_for_timeout(2000)
 
                         # Harvest "Jobs you might be interested in / Similar jobs" links on the opened page
-                        if extra_added < 80:
+                        if extra_added < 10:
                             try:
                                 for sim_a in page.locator("a[href*='job-listings']").all()[:15]:
                                     shref = sim_a.get_attribute("href") or ""
@@ -1539,7 +1595,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                                     s_nu = norm_url(shref)
                                     if shref and stitle and s_nu not in seen_urls:
                                         sim_sc = score_job_0_100(stitle, stitle, prof)
-                                        if sim_sc["score"] >= 60:
+                                        if sim_sc["score"] >= threshold:
                                             seen_urls.add(s_nu)
                                             candidates.append({"title": stitle, "company": "Similar Job", "url": shref, "snippet": stitle, **sim_sc})
                                             extra_added += 1
@@ -1551,11 +1607,16 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                         scored = score_job_0_100(job["title"], full_jd, prof)
                         if not scored["eligible"] or scored["score"] < threshold:
                             results["skipped_low_match"] += 1
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "skipped_low_match", "title": job.get("title"), "company": job.get("company"), "url": url, "score": scored["score"]})
                             continue
 
                         if mode == "assisted":
                             apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "queued_for_approval"})
                             results["queued"] += 1
+                            seen_urls.add(norm_url(url))
+                            seen_keys.add(job_key(job["title"], job["company"]))
+                            _save_profile_apps(apps_path, apps)
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "queued", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
 
                         ext_btn = page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
@@ -1570,57 +1631,139 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                                 reason=f"External apply [{profile_id}] ({scored['score']}/100)",
                                 score=4 if scored["score"] >= 80 else 3,
                             )
+                            if ck:
+                                global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
+                                _record_global_company(job["company"], profile_id, job["title"], url)
+                            seen_urls.add(norm_url(url))
+                            seen_keys.add(job_key(job["title"], job["company"]))
+                            _save_profile_apps(apps_path, apps)
                             log_portal_line("naukri", f"[naukri360:{profile_id}] External apply queued: {job['title']} @ {job['company']}")
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "external", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
 
-                        app_btn = page.locator("#apply-button, button.apply-button, button:has-text('Apply')").first
-                        if app_btn.count() > 0 and app_btn.is_enabled():
-                            app_btn.click(timeout=5000)
-                            page.wait_for_timeout(2200)
-                            body_low = page.inner_text("body").lower()
-                            if "applied" in body_low or "successfully" in body_low or _answer_naukri_chatbot(page, prof, pdir):
-                                apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
-                                results["applied"] += 1
-                                comp_label = job["company"] if profile_id == "default" else f"{job['company']} [{profile_id}]"
-                                add_applied_job(
-                                    job["title"],
-                                    comp_label,
-                                    url,
-                                    posted="<=3d",
-                                    score=5 if scored["score"] >= 85 else 4,
-                                )
-                                log_portal_line("naukri", f"[naukri360:{profile_id}] Applied ({scored['score']}/100): {job['title']} @ {job['company']}")
-                                if ck:
-                                    global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
-                                    _record_global_company(job["company"], profile_id, job["title"], url)
-                            else:
-                                apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review"})
-                                results["manual_review"] += 1
-                    except Exception:
+                        app_btn = find_naukri_apply_button(page)
+                        _seen_add = lambda: (seen_urls.add(norm_url(url)), seen_keys.add(job_key(job["title"], job["company"])))
+                        if app_btn is None:
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review", "reason": "apply_button_not_found"})
+                            results["manual_review"] += 1
+                            _seen_add()
+                            _save_profile_apps(apps_path, apps)
+                            log_portal_line("naukri", f"[naukri360:{profile_id}] No Apply button, manual review: {job['title']} @ {job['company']}")
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "manual_review", "reason": "apply_button_not_found", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            continue
+                        try:
+                            btn_text = (app_btn.inner_text() or "").strip().lower()
+                        except Exception:
+                            btn_text = ""
+                        if btn_text.startswith("applied"):
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "already_applied"})
+                            results["already_applied"] += 1
+                            _seen_add()
+                            _save_profile_apps(apps_path, apps)
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "already_applied", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            continue
+                        if not app_btn.is_enabled():
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review", "reason": "apply_button_disabled"})
+                            results["manual_review"] += 1
+                            _seen_add()
+                            _save_profile_apps(apps_path, apps)
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "manual_review", "reason": "apply_button_disabled", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            continue
+                        if dry_run:
+                            results["dry_run"] += 1
+                            log_portal_line("naukri", f"[naukri360:{profile_id}][dry-run] Would apply ({scored['score']}/100): {job['title']} @ {job['company']}")
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "dry_run_would_apply", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            continue
+
+                        app_btn.click(timeout=5000)
+                        try:
+                            page.wait_for_selector(
+                                ".chatbot_Drawer, .drawer-wrapper, [class*='chatbot'], text=/successfully applied/i, text=/applied successfully/i, text=/application submitted/i",
+                                timeout=5000,
+                            )
+                        except Exception:
+                            pass
+                        _drawer = page.locator(".chatbot_Drawer, .drawer-wrapper, [class*='chatbot']").first
+                        try:
+                            _has_drawer = _drawer.count() > 0
+                        except Exception:
+                            _has_drawer = False
+                        chatbot_ok = _answer_naukri_chatbot(page, prof, pdir) if _has_drawer else False
+                        confirmed, creason = naukri_apply_confirmed(page)
+                        if chatbot_ok:
+                            confirmed, creason = True, "chatbot_completed"
+                        if confirmed:
+                            comp_label = job["company"] if profile_id == "default" else f"{job['company']} [{profile_id}]"
+                            add_applied_job(
+                                job["title"],
+                                comp_label,
+                                url,
+                                posted="<=3d",
+                                score=5 if scored["score"] >= 85 else 4,
+                            )
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "applied"})
+                            results["applied"] += 1
+                            _seen_add()
+                            _save_profile_apps(apps_path, apps)
+                            log_portal_line("naukri", f"[naukri360:{profile_id}] Applied ({scored['score']}/100): {job['title']} @ {job['company']}")
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "applied", "reason": creason, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            if ck:
+                                global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
+                                _record_global_company(job["company"], profile_id, job["title"], url)
+                        else:
+                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review", "reason": creason})
+                            results["manual_review"] += 1
+                            _seen_add()
+                            _save_profile_apps(apps_path, apps)
+                            log_portal_line("naukri", f"[naukri360:{profile_id}] Apply not confirmed ({creason}), manual review: {job['title']} @ {job['company']}")
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "manual_review", "reason": creason, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                    except Exception as exc:
+                        results["failed"] += 1
+                        log_portal_line("naukri", f"[naukri360:{profile_id}] Job failed ({type(exc).__name__}: {exc}): {job.get('title')} @ {job.get('company')}")
+                        append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "failed", "reason": f"{type(exc).__name__}: {exc}"[:200], "title": job.get("title"), "company": job.get("company"), "url": job.get("url")})
                         continue
             finally:
                 ctx.close()
 
-    apps_path.write_text(json.dumps(apps[-500:], indent=2), encoding="utf-8")
-    log_portal_line("naukri", f"[naukri360:{profile_id}] Summary: applied={results['applied']}, external={results['external']}, manual={results['manual_review']}, low_match={results['skipped_low_match']}, company_dup={results['skipped_company_dup']}")
-    return {"ok": True, "profile_id": profile_id, "mode": mode, "target": target, **results}
+    _save_profile_apps(apps_path, apps)
+    log_portal_line("naukri", f"[naukri360:{profile_id}] Summary: applied={results['applied']}, external={results['external']}, manual={results['manual_review']}, low_match={results['skipped_low_match']}, company_dup={results['skipped_company_dup']}, failed={results['failed']}")
+    append_run_event({"event": "run_finished", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), **results})
+    return {"ok": True, "profile_id": profile_id, "mode": mode, "target": target, "run_id": run_id, "dry_run": bool(dry_run), **results}
 
 
-def run_all_profiles_auto_apply(per_profile_target: int = 30) -> dict:
-    """Run 30/day per active connected profile (60/day total) with global 14-day company cooldown and non-overlapping lock."""
+def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False) -> dict:
+    """Public entry point, guarded by the shared single-runner lock."""
+    from .runlock import naukri_apply_lock
+
+    with naukri_apply_lock() as acquired:
+        if not acquired:
+            return {
+                "ok": True, "skipped": True, "reason": "apply_lock_busy",
+                "profile_id": profile_id, "mode": "authorized_auto", "target": 0,
+                "applied": 0, "external": 0, "manual_review": 0,
+                "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0,
+                "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False,
+            }
+        return _run_naukri360_auto_apply_impl(profile_id, max_apply=max_apply, dry_run=dry_run)
+
+
+def run_all_profiles_auto_apply(per_profile_target: int = 30, dry_run: bool = False) -> dict:
+    """Run per-profile target for each active connected profile with global 14-day company cooldown and non-overlapping lock."""
     from .storage import log_portal_line
     if not _RUN_ALL_LOCK.acquire(blocking=False):
         log_portal_line("naukri", "[naukri360] Auto-apply already running; skipping duplicate trigger.")
-        return {"ok": True, "skipped": True, "reason": "already_running", "total_applied": 0, "profiles": []}
+        return {"ok": True, "skipped": True, "reason": "already_running", "total_applied": 0, "profiles": [], "dry_run": bool(dry_run)}
     try:
         summary = []
         total_applied = 0
         for prof in load_naukri_profiles():
             if not prof.get("active") or not prof.get("connected"):
                 continue
-            res = run_naukri360_auto_apply(prof["id"], max_apply=int(prof.get("daily_target") or per_profile_target))
+            res = run_naukri360_auto_apply(prof["id"], max_apply=int(prof.get("daily_target") or per_profile_target), dry_run=dry_run)
             total_applied += int(res.get("applied") or 0)
             summary.append(res)
-        return {"ok": True, "total_applied": total_applied, "profiles": summary}
+        if any(r.get("error") == "session_expired" for r in summary):
+            return {"ok": False, "error": "session_expired", "total_applied": total_applied, "profiles": summary, "dry_run": bool(dry_run)}
+        return {"ok": True, "total_applied": total_applied, "profiles": summary, "dry_run": bool(dry_run)}
     finally:
         _RUN_ALL_LOCK.release()

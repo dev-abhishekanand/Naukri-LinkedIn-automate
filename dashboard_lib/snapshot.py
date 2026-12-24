@@ -12,7 +12,7 @@ from .interviews import load_interview_scan_meta
 from .profile import _get_env_or_profile, load_profile
 from .state import run_state, scheduler_state, state_lock
 from .storage import get_active_resume_path, load_daily_tracker, load_json_list, load_learned_answers, load_manual_jobs
-from .system import compute_system_analyzer, run_session_health_check
+from .system import compute_autoapply_health, compute_system_analyzer, run_session_health_check
 
 
 def build_status_snapshot() -> dict:
@@ -87,6 +87,7 @@ def build_status_snapshot() -> dict:
     snapshot["rejection_insights"] = compute_rejection_insights(crm_items)
     snapshot["daily_focus"] = compute_daily_focus(snapshot["interviews"], crm_items, snapshot["manual_jobs"])
     snapshot["health_check"] = run_session_health_check()
+    snapshot["autoapply_health"] = compute_autoapply_health()
     snapshot["system_analyzer"] = compute_system_analyzer(snapshot)
     snapshot["freelance_leads"] = load_json_list(FREELANCE_LEADS_PATH)
     snapshot["freelance_tasks"] = load_json_list(FREELANCE_TASKS_PATH)

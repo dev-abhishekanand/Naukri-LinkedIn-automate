@@ -104,6 +104,7 @@ class Naukri360RoutesMixin:
                 res = run_naukri360_auto_apply(
                     payload.get("profile_id", "default"),
                     max_apply=payload.get("max_apply"),
+                    dry_run=bool(payload.get("dry_run", False)),
                 )
                 self._send_json(res)
             except Exception as exc:
@@ -111,8 +112,14 @@ class Naukri360RoutesMixin:
             return True
 
         if path == "/api/naukri360/auto-apply-all":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             try:
-                res = run_all_profiles_auto_apply(per_profile_target=30)
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                payload = {}
+            try:
+                res = run_all_profiles_auto_apply(per_profile_target=30, dry_run=bool(payload.get("dry_run", False)))
                 self._send_json(res)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, 500)

@@ -39,14 +39,82 @@ def login_portal(portal: str):
         print(f"[{portal}] Session saved.")
 
 
+def _profile_str(profile: dict, *keys, default: str = "") -> str:
+    for k in keys:
+        v = profile.get(k)
+        if v is not None and str(v).strip() != "" and str(v).strip() != "0 days":
+            return str(v).strip()
+        if v is not None and str(v).strip() == "0":
+            return "0"
+    return default
+
+
+def find_naukri_apply_button(page):
+    """Locate Naukri's own Apply button, preferring stable selectors."""
+    for sel in (
+        "#apply-button",
+        "button.apply-button",
+        'button:text-is("Apply")',
+        "button:has-text('Apply')",
+    ):
+        try:
+            loc = page.locator(sel).first
+            if loc.count() > 0:
+                return loc
+        except Exception:
+            continue
+    return None
+
+
+def naukri_apply_confirmed(page):
+    """Strict post-click confirmation. Returns (confirmed, reason).
+
+    Deliberately does NOT treat the mere word "applied" anywhere in the
+    page body as success (that produced false positives). Confirmation
+    requires an explicit success message or the Apply button flipping to
+    an "Applied" state.
+    """
+    for sel in (
+        "text=/successfully applied/i",
+        "text=/applied successfully/i",
+        "text=/application submitted/i",
+        "text=/application received/i",
+    ):
+        try:
+            loc = page.locator(sel).first
+            if loc.count() > 0:
+                try:
+                    if loc.is_visible():
+                        return True, "success_text"
+                except Exception:
+                    return True, "success_text"
+        except Exception:
+            continue
+    btn = find_naukri_apply_button(page)
+    if btn is not None:
+        try:
+            txt = (btn.inner_text() or "").strip().lower()
+            if txt == "applied" or txt.startswith("applied"):
+                return True, "button_applied"
+        except Exception:
+            pass
+    return False, "not_confirmed"
+
+
 def answer_naukri_questionnaire(job_page, profile: dict):
     drawer = job_page.locator(".chatbot_Drawer, .botItem, div[class*='chatbot']").first
     if drawer.count() == 0:
         return
-    exp = str(profile.get("experience_years") or "3")
-    notice = str(profile.get("notice_period") or "15 days")
-    curr_ctc = str(profile.get("current_ctc") or "10")
-    exp_ctc = str(profile.get("expected_ctc") or "16")
+    exp = (
+        _profile_str(profile, "total_experience_years", "experience_years", default="")
+        or "3.5"
+    )
+    notice = _profile_str(profile, "notice_period", default="")
+    if not notice:
+        days = profile.get("notice_period_days")
+        notice = f"{days} days" if days is not None else "15 days"
+    curr_ctc = _profile_str(profile, "current_ctc", "current_ctc_lpa", default="10")
+    exp_ctc = _profile_str(profile, "expected_ctc", "expected_ctc_lpa", default="16")
 
     for _ in range(6):
         inp = job_page.locator(".chatbot_Drawer input:visible, .chatbot_Drawer textarea:visible").first

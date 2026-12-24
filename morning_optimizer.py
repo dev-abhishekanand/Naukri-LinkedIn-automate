@@ -34,6 +34,7 @@ def main():
     parser.add_argument("--locations", type=str, default="", help="Comma-separated locations")
     parser.add_argument("--work-mode", type=str, default="", help="Work mode: remote, hybrid, or empty")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode (for CI/GitHub Actions)")
+    parser.add_argument("--dry-run", action="store_true", help="Naukri legacy engine: discover and log would-apply jobs without clicking Apply")
     args = parser.parse_args()
 
     if args.login:
@@ -61,12 +62,12 @@ def main():
     )
 
     if args.apply_all_seq:
-        print("[seq-apply] Starting sequential chain: Naukri -> LinkedIn -> Instahyre -> Hirist (target 25 each, no time cutoff)...", flush=True)
-        auto_apply_naukri(profile, **common)
+        print("[seq-apply] Starting sequential chain: LinkedIn -> Instahyre -> Hirist (target 25 each, no time cutoff)...", flush=True)
+        print("[seq-apply] Naukri is handled by the Naukri360 runner (single-runner lock); legacy Naukri step skipped here. Use --apply-naukri for the legacy engine.", flush=True)
         auto_apply_linkedin(profile, **common)
         auto_apply_instahyre(profile, **common)
         auto_apply_hirist(profile, **common)
-        print("[seq-apply] All 4 portals completed.", flush=True)
+        print("[seq-apply] All portals completed.", flush=True)
         return
     if args.apply_instahyre:
         auto_apply_instahyre(profile, **common)
@@ -78,7 +79,7 @@ def main():
         auto_apply_linkedin(profile, **common)
         return
     if args.apply_naukri:
-        auto_apply_naukri(profile, **common)
+        auto_apply_naukri(profile, **common, dry_run=args.dry_run)
         return
 
     dated_resume = make_dated_resume()

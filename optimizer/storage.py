@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -14,16 +16,42 @@ from .config import (
 )
 
 
+def atomic_write_json(path: Path, data, indent=2):
+    """Write JSON via a temp file in the same directory + atomic replace.
+
+    A crashed/killed writer can never leave a half-written state file behind.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=indent, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def log_portal_line(portal: str, msg: str):
     p = LOGS_DIR / f"{portal}.log"
-    lines = []
-    if p.exists():
+    stamp = f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists() and p.stat().st_size > 65536:
         try:
-            lines = p.read_text(encoding="utf-8").splitlines()
+            lines = p.read_text(encoding="utf-8").splitlines()[-250:]
         except Exception:
             lines = []
-    lines.append(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
-    p.write_text("\n".join(lines[-250:]) + "\n", encoding="utf-8")
+        lines.append(stamp)
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(stamp + "\n")
 
 
 def add_naukri_external_job(title: str, company: str, url: str, posted: str, reason: str, score: int = 3):
@@ -49,7 +77,7 @@ def bump_daily_tracker(field: str, inc: int = 1, tracker_path: Path = DAILY_TRAC
     entry = data.get(today, {"auto_applied": 0, "manual_applied": 0, "manual_queued": 0, "profile_refreshed": 0})
     entry[field] = entry.get(field, 0) + inc
     data[today] = entry
-    tracker_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    atomic_write_json(tracker_path, data)
 
 
 def add_applied_job(
@@ -76,7 +104,7 @@ def add_applied_job(
         "applied_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "date": datetime.now().strftime("%Y-%m-%d"),
     })
-    applied_path.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
+    atomic_write_json(applied_path, items[:200])
     bump_daily_tracker("auto_applied", 1, tracker_path)
 
 
@@ -112,7 +140,7 @@ def add_manual_job(
         "reason": reason,
         "added_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
     })
-    manual_path.write_text(json.dumps(items[:100], indent=2), encoding="utf-8")
+    atomic_write_json(manual_path, items[:100])
     bump_daily_tracker("manual_queued", 1, tracker_path)
 
 
@@ -156,7 +184,7 @@ def mark_seen(url: str, title: str, company: str):
         data["keys"].append(ck)
     data["urls"] = data["urls"][-1500:]
     data["keys"] = data["keys"][-1500:]
-    SEEN_JOBS_PATH.write_text(json.dumps(data), encoding="utf-8")
+    atomic_write_json(SEEN_JOBS_PATH, data, indent=None)
 
 
 def load_learned_answers() -> dict:
@@ -180,4 +208,4 @@ def add_pending_question(question: str):
             items = []
     if not any(i.lower() == q.lower() for i in items):
         items.append(q)
-        PENDING_QUESTIONS_PATH.write_text(json.dumps(items[:50], indent=2), encoding="utf-8")
+        atomic_write_json(PENDING_QUESTIONS_PATH, items[:50])
