@@ -88,23 +88,6 @@ export interface StatusData {
     warnings: string[];
     checked_at: string;
   };
-  system_analyzer?: {
-    readiness_score: number;
-    portal_audits: Array<{
-      portal: string;
-      key: PortalKey;
-      session_ok: boolean;
-      applied_today: number;
-      queued_today: number;
-      refreshed_today: number;
-      yield_pct: number;
-      status: 'Healthy' | 'Degraded' | 'Critical';
-      note: string;
-    }>;
-    feature_audits: Array<{ feature: string; ok: boolean; detail: string }>;
-    alerts: Array<{ severity: string; area: string; message: string; page: NavPage }>;
-    analyzed_at: string;
-  };
   naukri360_profiles?: Array<{
     id: string;
     name: string;

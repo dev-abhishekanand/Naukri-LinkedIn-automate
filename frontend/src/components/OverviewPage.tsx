@@ -53,12 +53,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <RestoreHiddenBar count={hiddenCount} onRestore={restoreAll} />
-          <a
-            href="/api/backup"
-            className="h-9 px-3.5 inline-flex items-center rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
-          >
-            Backup (.zip)
-          </a>
           <button
             onClick={() => post('/api/digest/send')}
             className="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium"
@@ -165,7 +159,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="bg-slate-900/70 border border-white/10 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
         <span className="text-slate-300">Applied today <strong className="text-emerald-400">{totalToday} / 100</strong></span>
         <span className="text-slate-300">Manual queue <strong className="text-amber-400">{totalManual}</strong></span>
-        <span className="text-slate-300">Readiness <strong className="text-sky-400">{status?.system_analyzer?.readiness_score ?? 0}%</strong></span>
+        <span className="text-slate-300">Sessions <strong className="text-sky-400">{Object.values(status?.health_check?.portals ?? {}).filter(Boolean).length}/4</strong></span>
         <span className="flex items-center gap-2 ml-auto">
           <span className="text-slate-400">Auto-schedule</span>
           <button

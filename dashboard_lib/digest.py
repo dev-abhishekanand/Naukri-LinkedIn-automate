@@ -1,4 +1,4 @@
-"""Daily morning digest (Telegram + email)."""
+"""Daily morning digest (Telegram)."""
 
 from datetime import datetime
 import json
@@ -34,9 +34,7 @@ def create_gmail_draft(to_email: str, subject: str, body: str) -> str:
 
 
 def send_morning_digest() -> dict:
-    import smtplib
     import urllib.request
-    from email.message import EmailMessage
 
     today_str = datetime.now().strftime("%Y-%m-%d")
     nk = sum(1 for j in load_json_list(APPLIED_JOBS_PATH) if j.get("date") == today_str)
@@ -71,22 +69,6 @@ def send_morning_digest() -> dict:
             )
             urllib.request.urlopen(req, timeout=15).close()
             sent_via.append("Telegram")
-        except Exception:
-            pass
-
-    g_user = _get_env_or_profile("gmail_user", "GMAIL_USER").strip()
-    g_pwd = _get_env_or_profile("gmail_app_password", "GMAIL_APP_PASSWORD").replace(" ", "").strip()
-    if g_user and g_pwd:
-        try:
-            msg = EmailMessage()
-            msg["From"] = g_user
-            msg["To"] = g_user
-            msg["Subject"] = f"Morning Job Digest — {nk + li + ih + hi} Applied Today"
-            msg.set_content(summary)
-            with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
-                smtp.login(g_user, g_pwd)
-                smtp.send_message(msg)
-            sent_via.append("Email")
         except Exception:
             pass
 

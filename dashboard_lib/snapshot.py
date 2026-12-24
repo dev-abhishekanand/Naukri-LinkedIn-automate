@@ -13,7 +13,7 @@ from .profile import _get_env_or_profile, load_profile
 from .scheduler import _load_scheduler_state
 from .state import run_state, scheduler_state, state_lock
 from .storage import get_active_resume_path, load_daily_tracker, load_json_list, load_learned_answers, load_manual_jobs
-from .system import compute_autoapply_health, compute_system_analyzer, run_session_health_check
+from .system import compute_autoapply_health, run_session_health_check
 
 
 _SNAPSHOT_CACHE: dict = {"at": 0.0, "data": None}
@@ -110,7 +110,6 @@ def _build_status_snapshot_uncached() -> dict:
     snapshot["health_check"] = run_session_health_check()
     snapshot["autoapply_health"] = compute_autoapply_health()
     snapshot["needs_you"] = compute_needs_you()
-    snapshot["system_analyzer"] = compute_system_analyzer(snapshot)
     snapshot["naukri360_profiles"] = load_naukri_profiles()
     snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"], profile_id="default")
     snapshot["naukri360_reports_by_profile"] = {

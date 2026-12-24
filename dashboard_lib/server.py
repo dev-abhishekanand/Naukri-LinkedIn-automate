@@ -16,7 +16,6 @@ from .constants import DATA_DIR, DIST_DIR
 from .profile import save_profile
 from .scheduler import scheduler_loop
 from .snapshot import build_status_snapshot
-from .system import build_backup_zip_bytes
 
 
 class Handler(
@@ -51,16 +50,6 @@ class Handler(
         if path.startswith("/api/runs/"):
             run_id = path.rsplit("/", 1)[-1]
             self._send_json(read_run_status(run_id))
-            return
-        if path == "/api/backup":
-            zbytes = build_backup_zip_bytes()
-            fname = f"job-command-backup-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
-            self.send_response(200)
-            self.send_header("Content-Type", "application/zip")
-            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
-            self.send_header("Content-Length", str(len(zbytes)))
-            self.end_headers()
-            self.wfile.write(zbytes)
             return
         rel = path.lstrip("/") or "index.html"
         target = (DIST_DIR / rel).resolve()
