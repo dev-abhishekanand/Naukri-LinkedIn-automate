@@ -5,9 +5,8 @@ from datetime import datetime
 from optimizer.naukri360 import build_profile_audit_report, get_profile_storage_dir, get_profile_telemetry_summary, list_profile_resumes, load_naukri_profiles
 from .analytics import annotate_manual_jobs, compute_daily_focus, compute_rejection_insights, compute_skill_gaps
 from .ats import load_ats_watchlist
-from .constants import APPLIED_JOBS_PATH, ATS_JOBS_PATH, CONTACTS_PATH, DAILY_TRACKER_PATH, FREELANCE_CHANNELS_PATH, FREELANCE_LEADS_PATH, FREELANCE_REMOTE_PATH, FREELANCE_TASKS_PATH, HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH, INBOX_PATH, INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH, INTERVIEWS_PATH, JOBPITCH_HISTORY_PATH, LI_APPLIED_PATH, LI_MANUAL_PATH, LI_TRACKER_PATH, LOGS_DIR, NAUKRI_EXTERNAL_PATH, OFFERS_PATH, PENDING_QUESTIONS_PATH, RESUME_VARIANTS_PATH, SESSIONS_DIR
+from .constants import APPLIED_JOBS_PATH, ATS_JOBS_PATH, CONTACTS_PATH, DAILY_TRACKER_PATH, HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH, INBOX_PATH, INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH, INTERVIEWS_PATH, JOBPITCH_HISTORY_PATH, LI_APPLIED_PATH, LI_MANUAL_PATH, LI_TRACKER_PATH, LOGS_DIR, NAUKRI_EXTERNAL_PATH, OFFERS_PATH, PENDING_QUESTIONS_PATH, RESUME_VARIANTS_PATH, SESSIONS_DIR
 from .crm import _norm_company, build_unified_crm, compute_funnel_analytics
-from .freelance import load_freelance_portfolio
 from .interviews import load_interview_scan_meta
 from .profile import _get_env_or_profile, load_profile
 from .state import run_state, scheduler_state, state_lock
@@ -89,13 +88,6 @@ def build_status_snapshot() -> dict:
     snapshot["health_check"] = run_session_health_check()
     snapshot["autoapply_health"] = compute_autoapply_health()
     snapshot["system_analyzer"] = compute_system_analyzer(snapshot)
-    snapshot["freelance_leads"] = load_json_list(FREELANCE_LEADS_PATH)
-    snapshot["freelance_tasks"] = load_json_list(FREELANCE_TASKS_PATH)
-    snapshot["freelance_channels"] = load_json_list(FREELANCE_CHANNELS_PATH)
-    snapshot["freelance_portfolio"] = load_freelance_portfolio()
-    snapshot["freelance_remote_jobs"] = load_json_list(FREELANCE_REMOTE_PATH)
-    snapshot["telegram_ready"] = bool(_get_env_or_profile("tg_api_id", "TG_API_ID") and _get_env_or_profile("tg_api_hash", "TG_API_HASH"))
-    snapshot["telegram_connected"] = (SESSIONS_DIR / "telegram.session").exists()
     snapshot["naukri360_profiles"] = load_naukri_profiles()
     snapshot["naukri360_report"] = build_profile_audit_report(snapshot["profile"], profile_id="default")
     snapshot["naukri360_reports_by_profile"] = {

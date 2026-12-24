@@ -8,7 +8,6 @@ import { InterviewsPage } from './components/InterviewsPage';
 import { AnalyzerPage } from './components/AnalyzerPage';
 import { Naukri360Page } from './components/Naukri360Page';
 import { PipelinePage } from './components/PipelinePage';
-import { FreelancePage } from './components/FreelancePage';
 import { ProfilePage } from './components/ProfilePage';
 
 export default function App() {
@@ -312,19 +311,6 @@ export default function App() {
               setJpTab('analyzer');
               setPage('jobpitch');
             }}
-            copyText={copyText}
-          />
-        )}
-
-        {page === 'freelance' && (
-          <FreelancePage
-            leads={status?.freelance_leads || []}
-            tasks={status?.freelance_tasks || []}
-            channels={status?.freelance_channels || []}
-            portfolio={status?.freelance_portfolio}
-            remoteJobs={status?.freelance_remote_jobs || []}
-            telegramReady={status?.telegram_ready}
-            onRefresh={fetchStatus}
             copyText={copyText}
           />
         )}

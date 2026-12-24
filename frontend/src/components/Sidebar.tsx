@@ -131,18 +131,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ))}
 
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
-            3 · Outreach &amp; Income
+            3 · Outreach
           </div>
-          <button
-            onClick={() => setPage('freelance')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
-              page === 'freelance' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            <span>Freelance Hub</span>
-            <span className="text-[11px] opacity-85">{status?.freelance_leads?.length ?? 0}</span>
-          </button>
-
           <button
             onClick={() => setPage('jobpitch')}
             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${

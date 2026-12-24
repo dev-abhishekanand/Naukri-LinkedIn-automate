@@ -107,12 +107,6 @@ export interface StatusData {
     alerts: Array<{ severity: string; area: string; message: string; page: NavPage }>;
     analyzed_at: string;
   };
-  freelance_leads?: FreelanceLead[];
-  freelance_tasks?: FreelanceTask[];
-  freelance_channels?: FreelanceChannel[];
-  freelance_portfolio?: FreelancePortfolio;
-  freelance_remote_jobs?: FreelanceRemoteJob[];
-  telegram_ready?: boolean;
   naukri360_profiles?: Array<{
     id: string;
     name: string;
@@ -185,69 +179,7 @@ export interface StatusData {
   };
 }
 
-export type NavPage = 'overview' | 'analyzer' | 'naukri360' | 'interviews' | 'pipeline' | 'freelance' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
-
-export interface FreelanceLead {
-  id: string;
-  channel: string;
-  opportunity_type?: 'Freelance' | 'Remote Job' | 'Onsite / Hybrid';
-  stage: string;
-  client_name: string;
-  contact_handle: string;
-  contact_email?: string;
-  whatsapp_phone?: string;
-  apply_url?: string;
-  telegram_post_url?: string;
-  project_title: string;
-  tech_stack: string[];
-  budget_hint: string;
-  fit_score: number;
-  red_flags: string[];
-  summary: string;
-  telegram_dm: string;
-  email_subject: string;
-  email_body: string;
-  followup_dm: string;
-  suggested_tasks: string[];
-  created_at: string;
-}
-
-export interface FreelanceTask {
-  id: string;
-  project: string;
-  client: string;
-  title: string;
-  done: boolean;
-  created_at: string;
-}
-
-export interface FreelanceChannel {
-  id: string;
-  username: string;
-}
-
-export interface FreelancePortfolio {
-  name: string;
-  tagline: string;
-  bio: string;
-  email: string;
-  telegram: string;
-  github: string;
-  linkedin: string;
-  offers: Array<{ title: string; timeline: string; deliverables: string }>;
-  projects: Array<{ name: string; stack: string; impact: string }>;
-}
-
-export interface FreelanceRemoteJob {
-  id: string;
-  source: string;
-  company: string;
-  title: string;
-  job_type: string;
-  location: string;
-  url: string;
-  posted_at: string;
-}
+export type NavPage = 'overview' | 'analyzer' | 'naukri360' | 'interviews' | 'pipeline' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
 
 export type CrmStage = 'Applied' | 'Cold Outreach' | 'Replied' | 'Assessment' | 'Interviewing' | 'Offer' | 'Rejected';
 

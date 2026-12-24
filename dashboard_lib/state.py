@@ -31,7 +31,6 @@ scheduler_state = {
 }
 
 
-tg_login_state: dict = {"phone": "", "phone_code_hash": ""}
 
 
 active_proc_ref: list = [None]

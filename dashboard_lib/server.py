@@ -6,7 +6,6 @@ from .routes.jobpitch import JobPitchRoutesMixin
 from .routes.pipeline import PipelineRoutesMixin
 from .routes.naukri360 import Naukri360RoutesMixin
 from .routes.ats import AtsRoutesMixin
-from .routes.freelance import FreelanceRoutesMixin
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlparse
 import json
@@ -14,12 +13,10 @@ import mimetypes
 import threading
 from datetime import datetime
 from .constants import DATA_DIR, DIST_DIR
-from .freelance import load_freelance_portfolio, render_portfolio_html
 from .profile import save_profile
 from .scheduler import scheduler_loop
 from .snapshot import build_status_snapshot
 from .system import build_backup_zip_bytes
-from .telegram import tg_list_dialogs
 
 
 class Handler(
@@ -28,7 +25,6 @@ class Handler(
     PipelineRoutesMixin,
     Naukri360RoutesMixin,
     AtsRoutesMixin,
-    FreelanceRoutesMixin,
     JsonHTTPHandler,
 ):
     def do_GET(self):
@@ -52,20 +48,6 @@ class Handler(
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
-            return
-        if path == "/api/freelance/telegram/dialogs":
-            res = tg_list_dialogs()
-            self._send_json(res, 200 if res.get("ok") else 400)
-            return
-        if path == "/portfolio":
-            html_doc = render_portfolio_html(load_freelance_portfolio()).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            if "download=1" in (urlparse(self.path).query or ""):
-                self.send_header("Content-Disposition", 'attachment; filename="portfolio.html"')
-            self.send_header("Content-Length", str(len(html_doc)))
-            self.end_headers()
-            self.wfile.write(html_doc)
             return
         if path == "/api/backup":
             zbytes = build_backup_zip_bytes()
@@ -103,8 +85,6 @@ class Handler(
         if self.handle_post_naukri360(path):
             return
         if self.handle_post_ats(path):
-            return
-        if self.handle_post_freelance(path):
             return
         self._send_json({"error": "Not found"}, 404)
 

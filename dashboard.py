@@ -10,8 +10,6 @@ The implementation lives in the ``dashboard_lib`` package:
   crm        - unified CRM + funnel analytics
   analytics  - scoring, ghost-job detection, company prep, skill gaps, focus
   system     - session health, backup, system analyzer
-  freelance  - portfolio, leads, remote boards
-  telegram   - Telegram channel scan / login
   ats        - ATS radar
   jobpitch   - job pitch analyzer
   mock_interview - mock interview turns
@@ -49,11 +47,6 @@ from dashboard_lib.constants import (
     ATS_WATCHLIST_PATH,
     ATS_JOBS_PATH,
     CONTACTS_PATH,
-    FREELANCE_LEADS_PATH,
-    FREELANCE_TASKS_PATH,
-    FREELANCE_CHANNELS_PATH,
-    FREELANCE_PORTFOLIO_PATH,
-    FREELANCE_REMOTE_PATH,
     SCHEDULER_STATE_PATH,
     ENV_PATH,
     LI_MANUAL_PATH,
@@ -73,7 +66,6 @@ from dashboard_lib.state import (
     state_lock,
     run_state,
     scheduler_state,
-    tg_login_state,
     active_proc_ref,
 )
 
@@ -84,8 +76,6 @@ from dashboard_lib.interviews import load_interview_scan_meta, _decode_mime_head
 from dashboard_lib.crm import _load_crm_overrides, _save_crm_overrides, _norm_company, build_unified_crm, compute_funnel_analytics
 from dashboard_lib.analytics import generate_company_prep, calculate_indian_ctc, score_ghost_job, classify_company_type, annotate_manual_jobs, compute_skill_gaps, compute_rejection_insights, compute_daily_focus
 from dashboard_lib.system import run_session_health_check, build_backup_zip_bytes, compute_system_analyzer, compute_autoapply_health
-from dashboard_lib.freelance import load_freelance_portfolio, render_portfolio_html, build_freelance_smart_plan, analyze_freelance_lead, scan_remote_freelance_boards
-from dashboard_lib.telegram import _extract_telegram_msg_links, scan_telegram_channels, tg_send_code, tg_verify_code, tg_list_dialogs
 from dashboard_lib.ats import load_ats_watchlist, scan_ats_radar
 from dashboard_lib.jobpitch import extract_resume_text, _extract_apply_url, _finalize_job_pitch_action, _offline_job_pitch_fallback, _call_groq_job_pitch, analyze_job_pitch
 from dashboard_lib.mock_interview import run_mock_interview_turn
