@@ -1,0 +1,38 @@
+"""In-process runtime state shared by dashboard modules.
+
+All mutable values are kept as module-level objects so every importer sees
+the same instances (mutate them in place; never rebind).
+"""
+
+import threading
+
+
+state_lock = threading.Lock()
+
+
+run_state = {
+    "is_running": False,
+    "task": "",
+    "logs": [],
+    "last_run": None,
+    "last_exit_code": None,
+}
+
+
+scheduler_state = {
+    "enabled": True,
+    "last_slot": "",
+    "slots": [
+        {"time": "08:45 IST", "label": "Profile & Resume Optimize Only"},
+        {"time": "09:00 IST", "label": "Sequential Auto-Apply (Naukri → LinkedIn → Instahyre → Hirist, 25 each)"},
+        {"time": "09:05 IST", "label": "Daily Morning Digest (after sequential chain)"},
+        {"time": "20:00 IST", "label": "Evening Gmail Interview & Assessment Scan"},
+    ],
+}
+
+
+tg_login_state: dict = {"phone": "", "phone_code_hash": ""}
+
+
+active_proc_ref: list = [None]
+
