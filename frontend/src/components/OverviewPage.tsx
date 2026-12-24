@@ -39,8 +39,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [funnelOpen, setFunnelOpen] = useState(false);
   const [showMorePortals, setShowMorePortals] = useState(false);
   const pendingInterviews = (status?.interviews || []).filter((i) => i.status === 'Upcoming' || i.status === 'Pending').length;
-  const naukriExtCount = status?.naukri_external_jobs?.length ?? 0;
-  const linkedinManualCount = status?.linkedin_manual_jobs?.length ?? 0;
 
   return (
     <div className="space-y-6">
@@ -159,6 +157,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       <div className="bg-slate-900/70 border border-white/10 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
         <span className="text-slate-300">Applied today <strong className="text-emerald-400">{totalToday} / 100</strong></span>
         <span className="text-slate-300">Manual queue <strong className="text-amber-400">{totalManual}</strong></span>
+        <span className="text-slate-300">Interviews due <strong className="text-emerald-400">{pendingInterviews}</strong></span>
         <span className="text-slate-300">Sessions <strong className="text-sky-400">{Object.values(status?.health_check?.portals ?? {}).filter(Boolean).length}/4</strong></span>
         <span className="flex items-center gap-2 ml-auto">
           <span className="text-slate-400">Auto-schedule</span>
@@ -179,90 +178,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <span key={k} className="text-rose-300">Failed: {k} — {String(v)}</span>
         ))}
       </div>
-
-      {(status?.daily_focus?.length ?? 0) > 0 && !isHidden('roi_moves') && (
-        <div className="bg-slate-900/70 border border-indigo-500/30 rounded-xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-indigo-200">Today&apos;s Top 5 High-ROI Moves</h2>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">Highest-leverage human actions right now</span>
-              <DeleteBtn onClick={() => hide('roi_moves')} title="Hide Top 5 ROI Moves" />
-            </div>
-          </div>
-          <details>
-            <summary className="cursor-pointer text-slate-400 hover:text-slate-200 font-medium">Show today's moves</summary>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs mt-2">
-            {status?.daily_focus?.map((mv, idx) => !isHidden(`roi_${idx}`) && (
-              <div
-                key={idx}
-                className="bg-slate-950/90 hover:bg-slate-900 border border-white/10 rounded-xl p-3 space-y-1 transition flex items-start justify-between gap-2"
-              >
-                <button
-                  onClick={() => onNavigate(mv.page)}
-                  className="text-left min-w-0 flex-1 space-y-1"
-                >
-                  <div className="text-[10px] font-semibold text-indigo-400 uppercase">{mv.type}</div>
-                  <div className="font-medium text-white truncate">{mv.title}</div>
-                  <div className="text-[11px] text-slate-400 truncate">{mv.subtitle}</div>
-                </button>
-                <DeleteBtn onClick={() => hide(`roi_${idx}`)} title="Hide move" />
-              </div>
-            ))}
-            </div>
-          </details>
-        </div>
-      )}
-
-      {/* Human-First 3-Step Daily Checklist */}
-      {!isHidden('priority_steps') && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-          <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex flex-col justify-between gap-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Step 1 · Respond First</span>
-              <DeleteBtn onClick={() => hide('priority_steps')} title="Hide 3-step strip" />
-            </div>
-            <div>
-              <div className="text-lg font-bold text-white">{pendingInterviews} Interviews / Replies Due</div>
-              <div className="text-slate-400 mt-0.5">Concrete recruiter replies, assessments &amp; invites.</div>
-            </div>
-            <button onClick={() => onNavigate('interviews')} className="h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">
-              Open Interviews →
-            </button>
-          </div>
-
-          <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex flex-col justify-between gap-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Step 2 · Apply Yourself</span>
-            <div>
-              <div className="text-lg font-bold text-white">{naukriExtCount + linkedinManualCount} Jobs Need Your Click</div>
-              <div className="text-slate-400 mt-0.5">LinkedIn ({linkedinManualCount}) · Naukri External ({naukriExtCount})</div>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => onOpenPortal('linkedin')} className="flex-1 h-8 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold">
-                LinkedIn ({linkedinManualCount})
-              </button>
-              <button onClick={() => onOpenPortal('naukri')} className="flex-1 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10 text-amber-300 font-semibold">
-                Naukri ({naukriExtCount})
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-4 flex flex-col justify-between gap-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Step 3 · Auto-Apply Engines</span>
-            <div>
-              <div className="text-lg font-bold text-white">{totalToday} Auto-Applied Today</div>
-              <div className="text-slate-400 mt-0.5">Naukri 360 (60+30) &amp; LinkedIn (25/day) pipelines.</div>
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => onNavigate('naukri360')} className="flex-1 h-8 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold">
-                Open Naukri 360 →
-              </button>
-              <button disabled={isRunning} onClick={() => post('/api/run')} className="px-3 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50">
-                Run All
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {(['naukri', 'linkedin'] as PortalKey[]).filter((p) => !isHidden(`portal_${p}`)).map((p) => {
