@@ -15,6 +15,8 @@ AUDIT_EXTRA_PATH = DATA_DIR / "naukri_audit_extra.json"
 
 _LOCK_GUARD = threading.Lock()
 _SESSION_LOCKS: dict[str, threading.Lock] = {}
+_RUN_ALL_LOCK = threading.Lock()
+_GLOBAL_COMPANY_COOLDOWN_DAYS = 14
 
 
 def _session_lock(session_name: str) -> threading.RLock:
@@ -74,16 +76,27 @@ def _norm_company(company: str) -> str:
     return re.sub(r"[^a-z0-9]", "", c).strip()
 
 
+def _is_recent_company_entry(date_str: str | None, cooldown_days: int = _GLOBAL_COMPANY_COOLDOWN_DAYS) -> bool:
+    if not date_str:
+        return False
+    try:
+        dt = datetime.strptime(str(date_str)[:10], "%Y-%m-%d")
+        return (datetime.now() - dt).days < cooldown_days
+    except Exception:
+        return False
+
+
 def _load_global_companies() -> dict[str, dict]:
-    data = json.loads(GLOBAL_COMPANIES_PATH.read_text(encoding="utf-8")) if GLOBAL_COMPANIES_PATH.exists() else {}
-    # Seed from all existing profile application logs so history is respected immediately
+    raw = json.loads(GLOBAL_COMPANIES_PATH.read_text(encoding="utf-8")) if GLOBAL_COMPANIES_PATH.exists() else {}
+    data = {ck: v for ck, v in raw.items() if _is_recent_company_entry(v.get("date"))}
+    # Seed from all existing profile application logs so recent 14-day history is respected immediately
     if PROFILES_DIR.exists():
         for pdir in PROFILES_DIR.iterdir():
             apps_f = pdir / "applications.json"
             if apps_f.is_file():
                 try:
                     for a in json.loads(apps_f.read_text(encoding="utf-8")):
-                        if a.get("status") == "applied":
+                        if a.get("status") == "applied" and _is_recent_company_entry(a.get("date")):
                             ck = _norm_company(a.get("company", ""))
                             if ck and ck not in data:
                                 data[ck] = {"company": a.get("company"), "profile_id": pdir.name, "date": a.get("date")}
@@ -1461,7 +1474,7 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
     items = load_naukri_profiles()
     prof = next((p for p in items if p["id"] == profile_id), _default_profile_record())
     target = int(max_apply or prof.get("daily_target") or 30)
-    threshold = int(prof.get("match_threshold") or 70)
+    threshold = min(int(prof.get("match_threshold") or 65), 65)
     mode = prof.get("apply_mode") or "authorized_auto"
     sess = prof.get("session_name") or "naukri"
 
@@ -1474,26 +1487,27 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
     global_companies = _load_global_companies()
-    try:
-        disc = discover_naukri_jobs_for_profile(profile_id, max_items=1200)
-    except Exception as exc:
-        log_portal_line("naukri", f"[naukri360:{profile_id}] Discovery error ({exc}); using cached jobs if available.")
-        disc_file = pdir / "discovered_jobs.json"
-        disc = json.loads(disc_file.read_text(encoding="utf-8")) if disc_file.exists() else {"jobs": []}
-
-    candidates = [
-        j for j in disc.get("jobs", [])
-        if j.get("score", 0) >= 60
-        and norm_url(j.get("url", "")) not in seen_urls
-        and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
-    ]
-    log_portal_line("naukri", f"[naukri360:{profile_id}] Discovered {len(disc.get('jobs', []))} >=60 React jobs; {len(candidates)} unseen candidates to check.")
-
     results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0}
-    if mode == "discovery_only":
-        return {"ok": True, "mode": mode, "discovered": len(candidates), **results}
 
     with _session_lock(sess):
+        try:
+            disc = discover_naukri_jobs_for_profile(profile_id, max_items=1200)
+        except Exception as exc:
+            log_portal_line("naukri", f"[naukri360:{profile_id}] Discovery error ({exc}); using cached jobs if available.")
+            disc_file = pdir / "discovered_jobs.json"
+            disc = json.loads(disc_file.read_text(encoding="utf-8")) if disc_file.exists() else {"jobs": []}
+
+        candidates = [
+            j for j in disc.get("jobs", [])
+            if j.get("score", 0) >= 60
+            and norm_url(j.get("url", "")) not in seen_urls
+            and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
+        ]
+        log_portal_line("naukri", f"[naukri360:{profile_id}] Discovered {len(disc.get('jobs', []))} >=60 React jobs; {len(candidates)} unseen candidates to check.")
+
+        if mode == "discovery_only":
+            return {"ok": True, "mode": mode, "discovered": len(candidates), **results}
+
         with sync_playwright() as p:
             ctx = launch_context(p, sess, headless=False)
             page = ctx.new_page()
@@ -1593,13 +1607,20 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
 
 
 def run_all_profiles_auto_apply(per_profile_target: int = 30) -> dict:
-    """Run 30/day per active connected profile (60/day total) with global zero-company-overlap."""
-    summary = []
-    total_applied = 0
-    for prof in load_naukri_profiles():
-        if not prof.get("active") or not prof.get("connected"):
-            continue
-        res = run_naukri360_auto_apply(prof["id"], max_apply=int(prof.get("daily_target") or per_profile_target))
-        total_applied += int(res.get("applied") or 0)
-        summary.append(res)
-    return {"ok": True, "total_applied": total_applied, "profiles": summary}
+    """Run 30/day per active connected profile (60/day total) with global 14-day company cooldown and non-overlapping lock."""
+    from .storage import log_portal_line
+    if not _RUN_ALL_LOCK.acquire(blocking=False):
+        log_portal_line("naukri", "[naukri360] Auto-apply already running; skipping duplicate trigger.")
+        return {"ok": True, "skipped": True, "reason": "already_running", "total_applied": 0, "profiles": []}
+    try:
+        summary = []
+        total_applied = 0
+        for prof in load_naukri_profiles():
+            if not prof.get("active") or not prof.get("connected"):
+                continue
+            res = run_naukri360_auto_apply(prof["id"], max_apply=int(prof.get("daily_target") or per_profile_target))
+            total_applied += int(res.get("applied") or 0)
+            summary.append(res)
+        return {"ok": True, "total_applied": total_applied, "profiles": summary}
+    finally:
+        _RUN_ALL_LOCK.release()
