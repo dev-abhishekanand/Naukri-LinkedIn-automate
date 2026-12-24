@@ -1568,7 +1568,7 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
         # Match against the latest question only (last lines of the drawer),
         # not the whole conversation history.
         qa_lines = [ln.strip() for ln in q_low.splitlines() if ln.strip()]
-        q_scope = " ".join(qa_lines[-2:]) if qa_lines else q_low
+        q_scope = " ".join(qa_lines[-6:]) if qa_lines else q_low
 
         answered = False
         # Check qa_bank substring match first
@@ -1582,6 +1582,10 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
                 ans = exp_str
             elif "notice period" in q_scope or "how soon" in q_scope:
                 ans = notice_str
+            elif "face-to-face" in q_scope or "face to face" in q_scope or "attend" in q_scope and ("interview" in q_scope or "bangalore" in q_scope or "bengaluru" in q_scope):
+                ans = "Yes"
+            elif "linkedin" in q_scope and qa_cfg.get("linkedin_url"):
+                ans = str(qa_cfg.get("linkedin_url")).strip()
             elif "relocate" in q_scope or "comfortable working" in q_scope or "work from office" in q_scope:
                 ans = "Yes"
             elif "current ctc" in q_scope and curr_ctc_str:
@@ -1643,8 +1647,11 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
     pdir = get_profile_storage_dir(profile_id)
     apps_path = pdir / "applications.json"
     apps = json.loads(apps_path.read_text(encoding="utf-8")) if apps_path.exists() else []
-    seen_urls = {norm_url(a.get("url", "")) for a in apps}
-    seen_keys = {job_key(a.get("title", ""), a.get("company", "")) for a in apps}
+    # manual_review entries are retryable next run (e.g. not_confirmed may
+    # actually have applied); everything else is terminal dedupe.
+    seen_urls = {norm_url(a.get("url", "")) for a in apps if a.get("status") != "manual_review"}
+    seen_keys = {job_key(a.get("title", ""), a.get("company", "")) for a in apps if a.get("status") != "manual_review"}
+    prev_manual_urls = {norm_url(a.get("url", "")) for a in apps if a.get("status") == "manual_review"}
     try:
         _tier_c_items = json.loads((pdir / "tier_c_approved.json").read_text(encoding="utf-8"))
         tier_c_approved = {norm_url(u) for u in _tier_c_items if isinstance(u, str)} if isinstance(_tier_c_items, list) else set()
@@ -1772,6 +1779,20 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                         app_btn = find_naukri_apply_button(page)
                         _seen_add = lambda: (seen_urls.add(norm_url(url)), seen_keys.add(job_key(job["title"], job["company"])))
                         if app_btn is None:
+                            if norm_url(url) in prev_manual_urls:
+                                # Retry of a previously clicked job whose button is
+                                # now gone: the earlier click actually applied.
+                                for _pa in apps:
+                                    if norm_url(_pa.get("url", "")) == norm_url(url) and _pa.get("status") == "manual_review":
+                                        _pa["status"] = "already_applied"
+                                        _pa["reason"] = "button_absent_on_retry"
+                                results["already_applied"] += 1
+                                _seen_add()
+                                _save_profile_apps(apps_path, apps)
+                                mark_claim_applied(profile_id, job["title"], job["company"], url, run_id)
+                                log_portal_line("naukri", f"[naukri360:{profile_id}] Already applied on retry (button gone): {job['title']} @ {job['company']}")
+                                append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "already_applied", "reason": "button_absent_on_retry", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                                continue
                             apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "manual_review", "reason": "apply_button_not_found"})
                             results["manual_review"] += 1
                             _seen_add()
@@ -1807,23 +1828,32 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                             append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "dry_run_would_apply", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
 
-                        app_btn.click(timeout=5000)
                         try:
-                            page.wait_for_selector(
-                                ".chatbot_Drawer, .drawer-wrapper, [class*='chatbot'], text=/successfully applied/i, text=/applied successfully/i, text=/application submitted/i",
-                                timeout=5000,
-                            )
+                            app_btn.scroll_into_view_if_needed(timeout=3000)
                         except Exception:
                             pass
-                        _drawer = page.locator(".chatbot_Drawer, .drawer-wrapper, [class*='chatbot']").first
-                        try:
-                            _has_drawer = _drawer.count() > 0
-                        except Exception:
-                            _has_drawer = False
+                        app_btn.click(timeout=10000)
+                        _has_drawer = False
+                        for _poll in range(15):
+                            _dr = page.locator(".chatbot_Drawer, .drawer-wrapper, [class*='chatbot']").first
+                            try:
+                                _has_drawer = _dr.count() > 0
+                            except Exception:
+                                _has_drawer = False
+                            if _has_drawer:
+                                break
+                            _pc, _pr = naukri_apply_confirmed(page)
+                            if _pc:
+                                break
+                            if find_naukri_apply_button(page) is None:
+                                break
+                            page.wait_for_timeout(1000)
                         chatbot_ok = _answer_naukri_chatbot(page, prof, pdir) if _has_drawer else False
                         confirmed, creason = naukri_apply_confirmed(page)
                         if chatbot_ok:
                             confirmed, creason = True, "chatbot_completed"
+                        if not confirmed and find_naukri_apply_button(page) is None and "job-listings" in (page.url or ""):
+                            confirmed, creason = True, "button_removed_after_click"
                         if confirmed:
                             comp_label = job["company"] if profile_id == "default" else f"{job['company']} [{profile_id}]"
                             add_applied_job(

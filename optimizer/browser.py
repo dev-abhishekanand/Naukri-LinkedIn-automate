@@ -88,6 +88,11 @@ def naukri_apply_confirmed(page):
         "text=/applied successfully/i",
         "text=/application submitted/i",
         "text=/application received/i",
+        "text=/application sent/i",
+        "text=/successfully submitted/i",
+        "text=/application successful/i",
+        "text=/thanks for applying/i",
+        "text=/you have applied/i",
     ):
         try:
             loc = page.locator(sel).first
