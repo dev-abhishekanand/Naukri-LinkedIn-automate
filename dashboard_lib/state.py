@@ -23,6 +23,7 @@ scheduler_state = {
     "enabled": True,
     "last_slot": "",
     "slots": [
+        {"time": "08:30 IST", "label": "Naukri Session Watchdog (alerts on expired login)"},
         {"time": "08:45 IST", "label": "Profile & Resume Optimize Only"},
         {"time": "09:00 IST", "label": "Naukri360 Auto-Apply + Sequential Portal Apply (LinkedIn → Instahyre → Hirist, 25 each)"},
         {"time": "09:05 IST", "label": "Daily Morning Digest (after sequential chain)"},

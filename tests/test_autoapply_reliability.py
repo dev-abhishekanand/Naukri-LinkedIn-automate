@@ -193,6 +193,39 @@ class TestAutoApplyBusySkip(unittest.TestCase):
             self.assertEqual(res.get("applied"), 0)
 
 
+class TestProfileSync(unittest.TestCase):
+    def test_sync_from_yaml_copies_ctc_and_exp(self):
+        import optimizer.naukri360 as n360
+
+        old_load_profile = n360.load_profile
+        old_load = n360.load_naukri_profiles
+        old_save = n360.save_naukri_profiles
+        saved = {}
+        n360.load_profile = lambda: {
+            "total_experience_years": 3.5,
+            "notice_period_days": 0,
+            "current_ctc_lpa": 7.0,
+            "expected_ctc_lpa": 12.0,
+            "skills": ["React.js"],
+        }
+        items = [{"id": "default", "expected_ctc": "", "current_ctc": "", "notice_period": "15 days"}]
+        n360.load_naukri_profiles = lambda: [dict(x) for x in items]
+        n360.save_naukri_profiles = lambda its: saved.update(items=[dict(x) for x in its])
+        try:
+            res = n360.sync_profile_from_yaml("default")
+            self.assertTrue(res["ok"])
+            got = saved["items"][0]
+            self.assertEqual(got["current_ctc"], "7.0")
+            self.assertEqual(got["expected_ctc"], "12.0")
+            self.assertEqual(got["notice_period"], "0 days")
+            self.assertEqual(got["experience_years"], 3.5)
+            self.assertEqual(got["skills"], ["React.js"])
+        finally:
+            n360.load_profile = old_load_profile
+            n360.load_naukri_profiles = old_load
+            n360.save_naukri_profiles = old_save
+
+
 class TestNeedsYou(unittest.TestCase):
     def test_compute_and_mark_applied(self):
         import dashboard_lib.needsyou as ny

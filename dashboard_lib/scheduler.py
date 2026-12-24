@@ -15,12 +15,13 @@ import sys
 import threading
 import time
 import uuid
-from optimizer.naukri360 import load_naukri_profiles, refresh_profile_resume_only, run_3day_overhaul_check, run_all_profiles_auto_apply
+from optimizer.naukri360 import check_profile_sessions, load_naukri_profiles, refresh_profile_resume_only, run_3day_overhaul_check, run_all_profiles_auto_apply
 from optimizer.storage import atomic_write_json, log_portal_line
 from .constants import SCHEDULER_STATE_PATH
 from .digest import send_morning_digest
 from .interviews import scan_gmail_interviews
 from .processes import run_subprocess
+from .profile import _get_env_or_profile
 from .state import run_state, scheduler_state, state_lock
 
 _MAX_ATTEMPTS = 2
@@ -157,10 +158,46 @@ def _resolve_pending_subprocess():
                 del _pending_subprocess[slot_key]
 
 
+def _send_telegram_alert(text: str) -> None:
+    import urllib.request
+
+    token = _get_env_or_profile("telegram_bot_token", "TELEGRAM_BOT_TOKEN")
+    chat = _get_env_or_profile("telegram_chat_id", "TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        log_portal_line("scheduler", f"Telegram alert not sent (bot token/chat missing): {text}")
+        return
+    try:
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            data=json.dumps({"chat_id": chat, "text": text}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        urllib.request.urlopen(req, timeout=15).close()
+    except Exception as exc:
+        log_portal_line("scheduler", f"Telegram alert failed: {exc}")
+
+
+def _session_watchdog_run() -> dict:
+    results = check_profile_sessions()
+    invalid = [r for r in results if not r.get("valid")]
+    summary = ", ".join(f"{r['profile_id']}:{'OK' if r.get('valid') else 'EXPIRED'}" for r in results) or "no active profiles"
+    log_portal_line("scheduler", f"Session watchdog: {summary}")
+    if invalid:
+        names = ", ".join(r["profile_id"] for r in invalid)
+        _send_telegram_alert(
+            f"Naukri session expired for: {names}. Auto-apply will be skipped for those accounts. "
+            "Re-login from the dashboard Naukri360 screen (Connect button) before 09:00."
+        )
+    # The check itself ran successfully; expiry is reported, not retried.
+    return {"ok": True, "results": results, "invalid": [r["profile_id"] for r in invalid]}
+
+
 def scheduler_loop():
     global _last_scheduler_error
     ist = timezone(timedelta(hours=5, minutes=30))
     schedule_jobs = [
+        ("08:30", "__session_watchdog__", "Scheduled 8:30 AM Naukri Session Watchdog"),
         ("08:45", [sys.executable, "-u", "morning_optimizer.py"], "Scheduled 8:45 AM Profile Optimizer"),
         ("09:00", [sys.executable, "-u", "morning_optimizer.py", "--apply-all-seq", "--max-apply", "25", "--job-age", "2", "--time-limit", "0"], "Scheduled Sequential Auto-Apply (LinkedIn -> Instahyre -> Hirist)"),
         ("09:05", None, "Scheduled Daily Morning Digest"),
@@ -188,6 +225,8 @@ def scheduler_loop():
                                 _record_slot_failure(slot_key, f"{type(exc).__name__}: {exc}")
                         elif cmd == "__scan_interviews__":
                             _start_tracked_thread(slot_key, scan_gmail_interviews, days_back=1, notify=True)
+                        elif cmd == "__session_watchdog__":
+                            _start_tracked_thread(slot_key, _session_watchdog_run)
                         else:
                             _start_pending_subprocess(slot_key, cmd, label)
                         break

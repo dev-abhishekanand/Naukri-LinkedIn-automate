@@ -3,7 +3,7 @@
 import json
 import threading
 import uuid
-from optimizer.naukri360 import add_naukri_profile, apply_live_profile_overhaul, capture_profile_audit_snapshot, connect_profile_naukri_session, discover_naukri_jobs_for_profile, fetch_naukri_performance_telemetry, get_profile_storage_dir, load_naukri_profiles, refresh_profile_resume_only, run_3day_overhaul_check, run_all_profiles_auto_apply, run_naukri360_auto_apply, save_naukri_profiles, tailor_resume_for_job, upload_profile_resume
+from optimizer.naukri360 import add_naukri_profile, apply_live_profile_overhaul, capture_profile_audit_snapshot, check_profile_sessions, connect_profile_naukri_session, discover_naukri_jobs_for_profile, fetch_naukri_performance_telemetry, get_profile_storage_dir, load_naukri_profiles, refresh_profile_resume_only, run_3day_overhaul_check, run_all_profiles_auto_apply, run_naukri360_auto_apply, save_naukri_profiles, sync_profile_from_yaml, tailor_resume_for_job, upload_profile_resume
 from ..constants import DATA_DIR
 from ..needsyou import approve_tier_c_job, mark_app_applied
 from ..state import run_state, state_lock
@@ -223,6 +223,19 @@ class Naukri360RoutesMixin:
                 items = [a for a in json.loads(apps_f.read_text(encoding="utf-8")) if a.get("url") != target_url]
                 apps_f.write_text(json.dumps(items, indent=2), encoding="utf-8")
             self._send_json({"ok": True})
+            return True
+
+        if path == "/api/naukri360/profiles/sync-from-yaml":
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+            payload = json.loads(raw) if raw.strip() else {}
+            res = sync_profile_from_yaml(payload.get("profile_id") or None)
+            self._send_json({"ok": True, **res, "naukri360_profiles": load_naukri_profiles()})
+            return True
+
+        if path == "/api/naukri360/sessions/check":
+            results = check_profile_sessions()
+            self._send_json({"ok": all(r.get("valid") for r in results), "results": results})
             return True
 
         if path == "/api/naukri360/apps/mark-applied":

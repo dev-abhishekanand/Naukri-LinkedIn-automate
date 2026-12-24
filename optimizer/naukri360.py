@@ -545,6 +545,75 @@ def save_naukri_profiles(items: list[dict]):
     PROFILES_INDEX_PATH.write_text(json.dumps(items, indent=2), encoding="utf-8")
 
 
+def sync_profile_from_yaml(profile_id: str | None = None) -> dict:
+    """Copy canonical fields from profile.yaml into Naukri360 profile(s).
+
+    Fixes drift where 360 profiles had empty CTC/notice while profile.yaml
+    (edited via Profile & Resume settings) held the real values.
+    """
+    yaml_prof = load_profile() or {}
+    items = load_naukri_profiles()
+    synced: list[str] = []
+    for prof in items:
+        if profile_id and prof.get("id") != profile_id:
+            continue
+        exp = yaml_prof.get("total_experience_years") or yaml_prof.get("experience_years")
+        if exp:
+            try:
+                prof["experience_years"] = float(exp)
+            except Exception:
+                pass
+        notice = yaml_prof.get("notice_period")
+        if not notice and yaml_prof.get("notice_period_days") is not None:
+            notice = f"{yaml_prof.get('notice_period_days')} days"
+        if notice:
+            prof["notice_period"] = str(notice)
+        for src, dst in (("current_ctc_lpa", "current_ctc"), ("expected_ctc_lpa", "expected_ctc"), ("current_ctc", "current_ctc"), ("expected_ctc", "expected_ctc")):
+            if yaml_prof.get(src) not in (None, ""):
+                prof[dst] = str(yaml_prof[src])
+        for key in ("skills", "target_roles", "preferred_locations"):
+            if isinstance(yaml_prof.get(key), list) and yaml_prof.get(key):
+                prof[key] = yaml_prof[key]
+        synced.append(str(prof.get("id")))
+    save_naukri_profiles(items)
+    return {"ok": True, "synced_profile_ids": synced, "count": len(synced)}
+
+
+def check_profile_sessions() -> list[dict]:
+    """Launch each account's browser session (headless) and verify login.
+
+    Used by the 08:30 scheduler watchdog so an expired session is caught
+    and alerted before the 09:00 auto-apply run, not during it.
+    """
+    from playwright.sync_api import sync_playwright
+
+    from .browser import launch_context
+
+    results: list[dict] = []
+    for prof in load_naukri_profiles():
+        if not prof.get("active"):
+            continue
+        pid = str(prof.get("id"))
+        sess = prof.get("session_name") or "naukri"
+        entry = {"profile_id": pid, "session_name": sess, "valid": False, "error": ""}
+        try:
+            with _session_lock(sess):
+                with sync_playwright() as p:
+                    ctx = launch_context(p, sess, headless=True)
+                    try:
+                        page = ctx.new_page()
+                        page.goto("https://www.naukri.com/mnjuser/profile", wait_until="domcontentloaded", timeout=25000)
+                        page.wait_for_timeout(1200)
+                        entry["valid"] = not _naukri_session_expired(page)
+                        entry["url"] = page.url
+                    finally:
+                        ctx.close()
+        except Exception as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        results.append(entry)
+    return results
+
+
 def get_profile_storage_dir(profile_id: str) -> Path:
     safe = re.sub(r"[^a-zA-Z0-9_-]", "", profile_id or "default") or "default"
     d = PROFILES_DIR / safe

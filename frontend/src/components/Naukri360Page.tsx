@@ -272,6 +272,20 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
                     : <span className="text-slate-500">no runs recorded yet</span>}
                 </div>
               </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  onClick={(e) => { e.stopPropagation(); callJson('/api/naukri360/profiles/sync-from-yaml', { profile_id: p.id }, 'sync_yaml', (r) => r?.ok ? `Synced profile.yaml into ${p.id}.` : `Sync failed: ${r?.error || 'Unknown'}`); }}
+                  className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-white/10 text-[10px] font-medium"
+                >
+                  Sync from profile.yaml
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); callJson('/api/naukri360/sessions/check', {}, 'session_check', (r) => { const mine = (r?.results || []).find((x: any) => x.profile_id === p.id); return mine ? (mine.valid ? `${p.id} session OK` : `${p.id} session EXPIRED — reconnect it`) : 'Session check failed'; }); }}
+                  className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-white/10 text-[10px] font-medium"
+                >
+                  Check session
+                </button>
+              </div>
               {liveRun && (
                 <div className="mt-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
