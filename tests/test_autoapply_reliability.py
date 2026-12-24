@@ -248,6 +248,26 @@ class TestClaims(unittest.TestCase):
                 claims.CLAIMS_PATH, claims._CLAIMS_LOCK_PATH = old_path, old_lock
 
 
+    def test_dissimilar_role_same_company_allowed(self):
+        import optimizer.claims as claims
+
+        old_path, old_lock = claims.CLAIMS_PATH, claims._CLAIMS_LOCK_PATH
+        with tempfile.TemporaryDirectory() as td:
+            claims.CLAIMS_PATH = Path(td) / "claims.json"
+            claims._CLAIMS_LOCK_PATH = Path(td) / ".claims.lock"
+            try:
+                ok, _ = claims.claim_application("default", "React Developer", "Acme Technologies", "https://www.naukri.com/job-listings-a1", "r1")
+                self.assertTrue(ok)
+                # Same/similar role at same company within window: blocked.
+                ok2, _ = claims.claim_application("abhishek_anand", "React Developer", "Acme", "https://www.naukri.com/job-listings-a2", "r2")
+                self.assertFalse(ok2)
+                # Dissimilar role at same company: allowed (volume lever).
+                ok3, _ = claims.claim_application("abhishek_anand", "TypeScript Platform Engineer", "Acme", "https://www.naukri.com/job-listings-a3", "r2")
+                self.assertTrue(ok3)
+            finally:
+                claims.CLAIMS_PATH, claims._CLAIMS_LOCK_PATH = old_path, old_lock
+
+
 class TestRunAllParallel(unittest.TestCase):
     def test_accounts_run_in_parallel_and_hit_own_targets(self):
         import optimizer.naukri360 as n360

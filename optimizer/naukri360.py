@@ -588,10 +588,10 @@ SKILL_ALIAS_GROUPS = {
     "React.js": ("react", "reactjs", "react.js", "react 18", "react 19", "react hooks"),
     "Next.js": ("next.js", "nextjs", "next js", "app router", "ssr"),
     "TypeScript": ("typescript", " ts ", "ts/", "/ts", "type script"),
-    "JavaScript": ("javascript", "es6", "es6+", "ecmascript", " js ", "js/", "/js"),
+    "JavaScript": ("javascript", "es6", "es6+", "es2023", "es2022", "es2020", "ecmascript", " js ", "js/", "/js"),
     "Redux / State": ("redux", "redux toolkit", "rtk", "zustand", "context api"),
     "TanStack Query": ("tanstack", "react query", "react-query"),
-    "Tailwind / UI": ("tailwind", "tailwindcss", "tailwind css", "material ui", "mui", "chakra", "shadcn", "bootstrap", "styled-components"),
+    "Tailwind / UI": ("tailwind", "tailwindcss", "tailwind css", "material ui", "mui", "chakra", "shadcn", "bootstrap", "styled-components", "ant design", "antd", "radix"),
     "HTML5 / CSS3": ("html5", "html", "css3", "css", "scss", "sass", "responsive"),
     "REST / GraphQL / WS": ("rest api", "restful", "graphql", "apollo", "axios", "websocket", "websockets"),
     "Testing": ("jest", "react testing library", "rtl", "vitest", "cypress", "playwright"),
@@ -708,7 +708,7 @@ def tailor_resume_for_job(profile_id: str, job_title: str, company: str, jd_text
     }
 
 
-def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int = 1200) -> dict:
+def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int = 1200, min_eligible: int | None = None) -> dict:
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
     from .storage import job_key, norm_url
@@ -721,12 +721,12 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
         _exp_param = max(1, int(float(prof.get("experience_years") or prof.get("total_experience_years") or 3.5)))
     except Exception:
         _exp_param = 3
-    _loc_slug = ""
-    for _loc in (prof.get("preferred_locations") or []):
-        _ls = str(_loc).strip().lower().replace(" ", "-")
-        if _ls and _ls not in ("remote", "india", "all-india", "work-from-home"):
-            _loc_slug = _ls
-            break
+    try:
+        _eff_threshold_early = min(int(prof.get("match_threshold") or 70), 65)
+    except Exception:
+        _eff_threshold_early = 65
+    if min_eligible is None:
+        min_eligible = max(60, int(prof.get("daily_target") or 30) * 2)
 
     raw_found: list[dict] = []
     with _session_lock(sess_name):
@@ -778,7 +778,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                                     jid = card.get_attribute("data-job-id") or ""
                                     if jid:
                                         href = f"https://www.naukri.com/job-listings-{jid}"
-                                snippet = card.inner_text()[:450]
+                                snippet = card.inner_text()[:1200]
                                 comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .subTitle").first
                                 company = comp_el.inner_text().strip() if comp_el.count() > 0 else ""
                                 if not company:
@@ -809,10 +809,28 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                     ("ui-engineer", "ui engineer"),
                     ("web-developer-react", "web developer react"),
                 )
-                for age_days, page_limit in ((3, 5), (7, 8)):
+                def _eligible_estimate() -> int:
+                    _seen_u: set = set()
+                    _seen_k: set = set()
+                    _n = 0
+                    _pe = {**prof, "match_threshold": _eff_threshold_early}
+                    for _j in raw_found:
+                        _nu = norm_url(_j["url"])
+                        _jk = job_key(_j["title"], _j["company"])
+                        if _nu in _seen_u or _jk in _seen_k:
+                            continue
+                        _seen_u.add(_nu)
+                        _seen_k.add(_jk)
+                        if score_job_0_100(_j["title"], _j["snippet"], _pe)["score"] >= _eff_threshold_early:
+                            _n += 1
+                    return _n
+
+                for age_days, page_limit, qcount in ((3, 5, 16), (7, 8, 12), (14, 6, 8)):
                     if len(raw_found) >= max_items:
                         break
-                    queries_for_pass = search_queries if age_days == 3 else search_queries[:8]
+                    if age_days > 3 and min_eligible and _eligible_estimate() >= min_eligible:
+                        break
+                    queries_for_pass = search_queries[:qcount]
                     for slug, q in queries_for_pass:
                         if len(raw_found) >= max_items:
                             break
@@ -820,10 +838,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             if len(raw_found) >= max_items:
                                 break
                             pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
-                            if age_days == 3 and _loc_slug:
-                                base = f"{slug}-jobs-in-{_loc_slug}{pg_suffix}"
-                            else:
-                                base = f"{slug}-jobs{pg_suffix}"
+                            base = f"{slug}-jobs{pg_suffix}"
                             s_url = f"https://www.naukri.com/{base}?k={q.replace(' ', '%20')}&experience={_exp_param}&jobAge={age_days}"
                             if not _safe_goto(s_url, 2400):
                                 continue
@@ -841,7 +856,7 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                                     comp_el = card.locator("a.comp-name, .comp-name, .companyInfo a, .row2 a").first
                                     company = comp_el.inner_text().strip() if comp_el.count() > 0 else "Company"
                                     if title and href:
-                                        raw_found.append({"title": title, "company": company, "url": href, "source": f"Search {age_days}d p{pg_num} ({slug})", "snippet": card.inner_text()[:450]})
+                                        raw_found.append({"title": title, "company": company, "url": href, "source": f"Search {age_days}d p{pg_num} ({slug})", "snippet": card.inner_text()[:1200]})
                                 except Exception:
                                     continue
             finally:
@@ -1453,6 +1468,12 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
     """Answer known screening questions from profile/qa_bank; log unknown questions without guessing."""
     qa_cfg = load_profile()
     qa_bank = qa_cfg.get("qa_bank") or {}
+    try:
+        from .storage import load_learned_answers
+
+        qa_bank = {**qa_bank, **load_learned_answers()}
+    except Exception:
+        pass
     exp_str = str(prof.get("experience_years") or qa_cfg.get("total_experience_years") or qa_cfg.get("experience_years") or 3.8)
     notice_str = str(prof.get("notice_period") or qa_cfg.get("notice_period") or "15 days")
     curr_ctc_str = str(prof.get("current_ctc") or qa_cfg.get("current_ctc_lpa") or qa_cfg.get("current_ctc") or "").strip()
@@ -1535,6 +1556,9 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
     prof = next((p for p in items if p["id"] == profile_id), _default_profile_record())
     target = int(max_apply or prof.get("daily_target") or 30)
     threshold = min(int(prof.get("match_threshold") or 65), 65)
+    requested_target = target
+    if target > 50:
+        target = 50  # Naukri hard cap is 50 applications/account/day
     prof_eff = {**prof, "match_threshold": threshold}
     mode = prof.get("apply_mode") or "authorized_auto"
     sess = prof.get("session_name") or "naukri"
@@ -1552,7 +1576,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
 
     with _session_lock(sess):
         try:
-            disc = discover_naukri_jobs_for_profile(profile_id, max_items=1200)
+            disc = discover_naukri_jobs_for_profile(profile_id, max_items=3000, min_eligible=int(target * 2))
         except Exception as exc:
             log_portal_line("naukri", f"[naukri360:{profile_id}] Discovery error ({exc}); using cached jobs if available.")
             disc_file = pdir / "discovered_jobs.json"
@@ -1565,7 +1589,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
             and job_key(j.get("title", ""), j.get("company", "")) not in seen_keys
         ]
         log_portal_line("naukri", f"[naukri360:{profile_id}] Discovered {len(disc.get('jobs', []))} >={threshold} React jobs; {len(candidates)} unseen candidates to check.")
-        append_run_event({"event": "run_started", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), "mode": mode, "target": target, "threshold": threshold, "candidates": len(candidates)})
+        append_run_event({"event": "run_started", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), "mode": mode, "target": target, "requested_target": requested_target, "cap_clamped": requested_target > 50, "threshold": threshold, "candidates": len(candidates)})
 
         if mode == "discovery_only":
             append_run_event({"event": "run_finished", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run), "reason": "discovery_only", **results})
@@ -1589,14 +1613,15 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                     return {"ok": False, "error": "session_expired", "profile_id": profile_id, "mode": mode, "target": target, "run_id": run_id, "dry_run": bool(dry_run), **results}
                 idx = 0
                 extra_added = 0
+                deferred_external: list = []
                 while idx < len(candidates) and (applied_today + results["applied"] + results["dry_run"] < target):
                     job = candidates[idx]
                     idx += 1
                     ck = _norm_company(job.get("company", ""))
-                    if ck and ck in global_companies:
-                        results["skipped_company_dup"] += 1
-                        append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "skipped_company_dup", "title": job.get("title"), "company": job.get("company"), "url": job.get("url")})
-                        continue
+                    # Cross-account dedupe is handled by the claim registry
+                    # below (job-level globally, company-level only for
+                    # similar roles within 3 days). The historical global
+                    # company map is kept updated for records, not gating.
                     url = job.get("url", "")
                     if not url:
                         continue
@@ -1650,25 +1675,10 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
 
                         ext_btn = page.locator("button:has-text('Apply on company site'), a:has-text('Apply on company site')").first
                         if ext_btn.count() > 0:
-                            apps.append({"date": today, "title": job["title"], "company": job["company"], "url": url, "score": scored["score"], "status": "external_apply"})
-                            results["external"] += 1
-                            add_naukri_external_job(
-                                job["title"],
-                                job["company"],
-                                url,
-                                posted="<=3d",
-                                reason=f"External apply [{profile_id}] ({scored['score']}/100)",
-                                score=4 if scored["score"] >= 80 else 3,
-                            )
-                            if ck:
-                                global_companies[ck] = {"company": job["company"], "profile_id": profile_id, "date": today}
-                                _record_global_company(job["company"], profile_id, job["title"], url)
-                            seen_urls.add(norm_url(url))
-                            seen_keys.add(job_key(job["title"], job["company"]))
-                            _save_profile_apps(apps_path, apps)
-                            mark_claim_applied(profile_id, job["title"], job["company"], url, run_id)
-                            log_portal_line("naukri", f"[naukri360:{profile_id}] External apply queued: {job['title']} @ {job['company']}")
-                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "external", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
+                            # Defer externals until internal-apply candidates are
+                            # exhausted, so run slots go to directly-appliable jobs.
+                            deferred_external.append((job, scored))
+                            append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "external_deferred", "title": job["title"], "company": job["company"], "url": url, "score": scored["score"]})
                             continue
 
                         app_btn = find_naukri_apply_button(page)
@@ -1759,6 +1769,29 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                         log_portal_line("naukri", f"[naukri360:{profile_id}] Job failed ({type(exc).__name__}: {exc}): {job.get('title')} @ {job.get('company')}")
                         append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "failed", "reason": f"{type(exc).__name__}: {exc}"[:200], "title": job.get("title"), "company": job.get("company"), "url": job.get("url")})
                         continue
+                # Internal candidates exhausted (or target met): record deferred externals.
+                for _djob, _dscored in deferred_external:
+                    _durl = _djob.get("url", "")
+                    apps.append({"date": today, "title": _djob["title"], "company": _djob["company"], "url": _durl, "score": _dscored["score"], "status": "external_apply"})
+                    results["external"] += 1
+                    add_naukri_external_job(
+                        _djob["title"],
+                        _djob["company"],
+                        _durl,
+                        posted="<=3d",
+                        reason=f"External apply [{profile_id}] ({_dscored['score']}/100)",
+                        score=4 if _dscored["score"] >= 80 else 3,
+                    )
+                    _dck = _norm_company(_djob.get("company", ""))
+                    if _dck:
+                        global_companies[_dck] = {"company": _djob["company"], "profile_id": profile_id, "date": today}
+                        _record_global_company(_djob["company"], profile_id, _djob["title"], _durl)
+                    seen_urls.add(norm_url(_durl))
+                    seen_keys.add(job_key(_djob["title"], _djob["company"]))
+                    _save_profile_apps(apps_path, apps)
+                    mark_claim_applied(profile_id, _djob["title"], _djob["company"], _durl, run_id)
+                    log_portal_line("naukri", f"[naukri360:{profile_id}] External apply queued: {_djob['title']} @ {_djob['company']}")
+                    append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "outcome": "external", "title": _djob["title"], "company": _djob["company"], "url": _durl, "score": _dscored["score"]})
             finally:
                 ctx.close()
 

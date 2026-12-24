@@ -20,7 +20,8 @@ from .storage import atomic_write_json, norm_url
 
 CLAIMS_PATH = DATA_DIR / "naukri360_claims.json"
 _CLAIMS_LOCK_PATH = DATA_DIR / ".naukri360_claims.lock"
-_COOLDOWN_DAYS = 14
+_URL_COOLDOWN_DAYS = 30
+_COMPANY_COOLDOWN_DAYS = 3
 _CLAIMED_STALE_HOURS = 2
 
 _THREAD_LOCK = threading.RLock()
@@ -77,17 +78,52 @@ def _file_lock(timeout: float = 10.0):
         fh.close()
 
 
+def _seed_claims(claims: dict) -> dict:
+    """Seed historical applied/external jobs so dedupe covers pre-claims history."""
+    if claims:
+        return claims
+    seeded: dict = {}
+    profiles_dir = DATA_DIR / "profiles"
+    if profiles_dir.exists():
+        for pdir in sorted(profiles_dir.iterdir()):
+            apps_f = pdir / "applications.json"
+            if not apps_f.is_file():
+                continue
+            try:
+                apps = json.loads(apps_f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            for a in apps if isinstance(apps, list) else []:
+                if a.get("status") not in ("applied", "external_apply", "already_applied", "queued_for_approval"):
+                    continue
+                entry = {
+                    "profile_id": pdir.name,
+                    "title": a.get("title") or "",
+                    "company": a.get("company") or "",
+                    "url": a.get("url") or "",
+                    "run_id": "seed",
+                    "status": "applied",
+                    "claimed_at": f"{a.get('date') or ''}T00:00:00",
+                    "applied_at": f"{a.get('date') or ''}T00:00:00",
+                    "date": a.get("date") or "",
+                }
+                for key in _keys_for(entry["title"], entry["company"], entry["url"]):
+                    seeded.setdefault(key, entry)
+    return seeded
+
+
 def _load_claims() -> dict:
     try:
         data = json.loads(CLAIMS_PATH.read_text(encoding="utf-8")) if CLAIMS_PATH.exists() else {}
-        return data if isinstance(data, dict) else {}
+        data = data if isinstance(data, dict) else {}
     except Exception:
-        return {}
+        data = {}
+    return _seed_claims(data)
 
 
-def _entry_expired(entry: dict, now: datetime) -> bool:
+def _entry_expired(entry: dict, now: datetime, key: str = "") -> bool:
     stamp = entry.get("applied_at") or entry.get("claimed_at") or entry.get("date")
-    if not stamp:
+    if not stamp or str(stamp).startswith("T"):
         return True
     try:
         dt = datetime.fromisoformat(str(stamp).replace("Z", ""))
@@ -98,7 +134,27 @@ def _entry_expired(entry: dict, now: datetime) -> bool:
             return True
     if entry.get("status") == "claimed":
         return (now - dt) > timedelta(hours=_CLAIMED_STALE_HOURS)
-    return (now - dt).days >= _COOLDOWN_DAYS
+    limit = _URL_COOLDOWN_DAYS if str(key).startswith("url:") else _COMPANY_COOLDOWN_DAYS
+    return (now - dt).days >= limit
+
+
+_TITLE_STOPWORDS = {"the", "and", "for", "in", "of", "developer", "engineer", "job", "jobs", "role", "opening", "position"}
+
+
+def _title_tokens(title: str) -> set[str]:
+    toks = set(re.findall(r"[a-z0-9]+", (title or "").lower())) - _TITLE_STOPWORDS
+    return toks or set(re.findall(r"[a-z0-9]+", (title or "").lower()))
+
+
+def _titles_similar(a: str, b: str) -> bool:
+    ta, tb = _title_tokens(a), _title_tokens(b)
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    inter = len(ta & tb)
+    union = len(ta | tb)
+    return union > 0 and (inter / union) >= 0.6
 
 
 def _keys_for(title: str, company: str, url: str) -> list[str]:
@@ -118,8 +174,11 @@ def claim_owner(title: str, company: str, url: str) -> str:
         claims = _load_claims()
         for key in _keys_for(title, company, url):
             entry = claims.get(key)
-            if entry and not _entry_expired(entry, now):
-                return str(entry.get("profile_id") or "")
+            if entry and not _entry_expired(entry, now, key):
+                if key.startswith("url:"):
+                    return str(entry.get("profile_id") or "")
+                if _titles_similar(str(entry.get("title") or ""), title):
+                    return str(entry.get("profile_id") or "")
     return ""
 
 
@@ -134,15 +193,23 @@ def claim_application(profile_id: str, title: str, company: str, url: str, run_i
         return True, "no_keys"
     with _THREAD_LOCK, _file_lock():
         claims = _load_claims()
-        # Prune expired entries opportunistically.
-        claims = {k: v for k, v in claims.items() if not _entry_expired(v, now)}
+        # Prune expired entries opportunistically (per-key expiry).
+        claims = {k: v for k, v in claims.items() if not _entry_expired(v, now, k)}
         for key in keys:
             existing = claims.get(key)
-            if existing and str(existing.get("profile_id") or "") != profile_id:
-                atomic_write_json(CLAIMS_PATH, claims)
-                return False, f"claimed_by:{existing.get('profile_id')}"
-            if existing:
+            if not existing:
+                continue
+            owner = str(existing.get("profile_id") or "")
+            if owner == profile_id:
                 return True, "already_owned"
+            if key.startswith("url:"):
+                atomic_write_json(CLAIMS_PATH, claims)
+                return False, f"claimed_by:{owner}"
+            # Company-level: block only same/similar role at that company,
+            # and only within the short company cooldown window.
+            if _titles_similar(str(existing.get("title") or ""), title):
+                atomic_write_json(CLAIMS_PATH, claims)
+                return False, f"claimed_by:{owner}"
         entry = {
             "profile_id": profile_id,
             "title": title,
@@ -154,6 +221,10 @@ def claim_application(profile_id: str, title: str, company: str, url: str, run_i
             "date": now.strftime("%Y-%m-%d"),
         }
         for key in keys:
+            if key.startswith("company:") and key in claims and str(claims[key].get("profile_id") or "") != profile_id:
+                # Dissimilar role at same company: keep the existing company
+                # entry (first claim wins) but still claim the job URL.
+                continue
             claims[key] = entry
         atomic_write_json(CLAIMS_PATH, claims)
         return True, "claimed"
