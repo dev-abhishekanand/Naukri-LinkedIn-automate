@@ -133,18 +133,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-emerald-400 font-semibold">
             3 · Outreach
           </div>
-          <button
-            onClick={() => setPage('jobpitch')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg font-medium transition ${
-              page === 'jobpitch' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'
-            }`}
-          >
-            <span>JobPitch AI</span>
-            <span className="text-[11px] opacity-80">{status?.jobpitch_history?.length ?? 0}</span>
-          </button>
-
           <div className="pt-3 pb-1 px-3 text-[10px] uppercase tracking-wider text-slate-500 font-semibold">
-            4 · Setup &amp; Diagnostics
+            3 · Setup &amp; Diagnostics
           </div>
           <button
             onClick={() => setPage('pipeline')}
@@ -154,15 +144,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <span>Pipeline CRM</span>
             <span className="text-[11px]">{status?.crm_followup_due ?? 0} due</span>
-          </button>
-          <button
-            onClick={() => setPage('analyzer')}
-            className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg font-medium transition ${
-              page === 'analyzer' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-white/5 hover:text-slate-200'
-            }`}
-          >
-            <span>System Analyzer</span>
-            <span className="text-[11px]">{status?.system_analyzer?.readiness_score ?? 0}%</span>
           </button>
           <button
             onClick={() => setPage('profile')}

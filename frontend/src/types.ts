@@ -179,7 +179,7 @@ export interface StatusData {
   };
 }
 
-export type NavPage = 'overview' | 'analyzer' | 'naukri360' | 'interviews' | 'pipeline' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'jobpitch' | 'profile';
+export type NavPage = 'overview' | 'naukri360' | 'interviews' | 'pipeline' | 'naukri' | 'linkedin' | 'instahyre' | 'hirist' | 'profile';
 
 export type CrmStage = 'Applied' | 'Cold Outreach' | 'Replied' | 'Assessment' | 'Interviewing' | 'Offer' | 'Rejected';
 

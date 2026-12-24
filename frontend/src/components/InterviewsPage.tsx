@@ -27,7 +27,7 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
   onOpenPitch,
 }) => {
   const { restoreAll, hiddenCount } = useHiddenCards('interviews');
-  const [sectionTab, setSectionTab] = useState<'interviews' | 'offers' | 'mock'>('interviews');
+  const [sectionTab, setSectionTab] = useState<'interviews' | 'offers'>('interviews');
   const [filterCat, setFilterCat] = useState<'all' | InterviewItem['category']>('all');
   const [search, setSearch] = useState('');
   const [daysBack, setDaysBack] = useState(1);
@@ -49,12 +49,6 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
     recruiter_email: '',
   });
   const [negMsg, setNegMsg] = useState('');
-  const [mockCompany, setMockCompany] = useState('Razorpay');
-  const [mockRole, setMockRole] = useState('Senior Frontend Engineer');
-  const [mockMode, setMockMode] = useState<'technical' | 'defend_resume' | 'behavioral'>('defend_resume');
-  const [mockHistory, setMockHistory] = useState<Array<{ role: string; content: string; score?: number; feedback?: string }>>([]);
-  const [mockAnswer, setMockAnswer] = useState('');
-  const [mockLoading, setMockLoading] = useState(false);
   const [form, setForm] = useState({
     category: 'interview' as InterviewItem['category'],
     company: '',
@@ -195,47 +189,6 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
     }
   };
 
-  const runMockTurn = async (answerText: string) => {
-    setMockLoading(true);
-    try {
-      const nextHist = answerText.trim()
-        ? [...mockHistory, { role: 'candidate', content: answerText.trim() }]
-        : mockHistory;
-      const res = await fetch('/api/mock-interview/turn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          company: mockCompany,
-          role: mockRole,
-          mode: mockMode,
-          history: nextHist,
-          user_answer: answerText.trim(),
-        }),
-      }).then((r) => r.json());
-      if (res.ok) {
-        setMockHistory([
-          ...nextHist,
-          { role: 'interviewer', content: res.next_question, score: res.score, feedback: res.feedback },
-        ]);
-        setMockAnswer('');
-      }
-    } finally {
-      setMockLoading(false);
-    }
-  };
-
-  const startVoiceAnswer = () => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) return;
-    const rec = new SR();
-    rec.lang = 'en-IN';
-    rec.onresult = (ev: any) => {
-      const txt = ev.results?.[0]?.[0]?.transcript || '';
-      if (txt) setMockAnswer((prev) => (prev ? `${prev} ${txt}` : txt));
-    };
-    rec.start();
-  };
-
   const upcomingCount = interviews.filter((i) => i.category === 'interview' && i.status === 'Upcoming').length;
   const assessCount = interviews.filter((i) => i.category === 'assessment' && i.status === 'Pending').length;
   const replyCount = interviews.filter((i) => i.category === 'reply').length;
@@ -276,12 +229,6 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
               className={`px-3 py-1.5 rounded-lg font-medium ${sectionTab === 'offers' ? 'bg-teal-600 text-white' : 'text-slate-400'}`}
             >
               Offers & CTC ({offers.length})
-            </button>
-            <button
-              onClick={() => setSectionTab('mock')}
-              className={`px-3 py-1.5 rounded-lg font-medium ${sectionTab === 'mock' ? 'bg-purple-600 text-white' : 'text-slate-400'}`}
-            >
-              Mock Interview
             </button>
           </div>
           {sectionTab === 'interviews' && (
@@ -324,73 +271,7 @@ export const InterviewsPage: React.FC<InterviewsPageProps> = ({
         </div>
       </div>
 
-      {sectionTab === 'mock' ? (
-        <div className="space-y-4 text-xs">
-          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 flex flex-wrap items-center gap-2.5">
-            <input value={mockCompany} onChange={(e) => setMockCompany(e.target.value)} placeholder="Company" className="bg-slate-950 border border-white/10 rounded-lg p-2 w-36" />
-            <input value={mockRole} onChange={(e) => setMockRole(e.target.value)} placeholder="Role" className="bg-slate-950 border border-white/10 rounded-lg p-2 w-48" />
-            <select value={mockMode} onChange={(e) => setMockMode(e.target.value as any)} className="bg-slate-950 border border-white/10 rounded-lg p-2">
-              <option value="defend_resume">Defend Your Resume</option>
-              <option value="technical">Technical / System Design</option>
-              <option value="behavioral">Behavioral (STAR)</option>
-            </select>
-            <button
-              disabled={mockLoading}
-              onClick={() => { setMockHistory([]); runMockTurn(''); }}
-              className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-semibold disabled:opacity-50"
-            >
-              {mockLoading ? 'Starting...' : 'Start / Reset Session'}
-            </button>
-          </div>
-
-          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3 max-h-[380px] overflow-y-auto">
-            {mockHistory.length === 0 ? (
-              <div className="text-slate-400 text-center py-6">
-                Click <strong>Start / Reset Session</strong> to launch an adaptive mock interview grounded in your active resume.
-              </div>
-            ) : (
-              mockHistory.map((m, idx) => (
-                <div key={idx} className={`p-3 rounded-lg border ${m.role === 'interviewer' ? 'bg-slate-950 border-purple-500/20' : 'bg-indigo-950/40 border-indigo-500/20'}`}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-semibold uppercase text-[10px] text-slate-400">{m.role}</span>
-                    {typeof m.score === 'number' && m.score > 0 && (
-                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">Score: {m.score}/10</span>
-                    )}
-                  </div>
-                  {m.feedback && <div className="text-amber-300/90 text-[11px] mb-1.5">Feedback: {m.feedback}</div>}
-                  <div className="text-slate-200 whitespace-pre-wrap">{m.content}</div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className="flex gap-2">
-            <textarea
-              rows={2}
-              value={mockAnswer}
-              onChange={(e) => setMockAnswer(e.target.value)}
-              placeholder="Type your answer (or click Mic to dictate)..."
-              className="flex-1 bg-slate-950 border border-white/10 rounded-xl p-2.5 text-xs"
-            />
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={startVoiceAnswer}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/10"
-              >
-                Mic
-              </button>
-              <button
-                disabled={mockLoading || !mockAnswer.trim()}
-                onClick={() => runMockTurn(mockAnswer)}
-                className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50"
-              >
-                Send
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : sectionTab === 'offers' ? (
+      {sectionTab === 'offers' ? (
         <div className="space-y-4 text-xs">
           {negMsg && <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 rounded-xl px-4 py-2">{negMsg}</div>}
           <form onSubmit={addOffer} className="bg-slate-900/70 border border-white/10 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-5 gap-2.5">

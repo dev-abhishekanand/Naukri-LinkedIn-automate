@@ -3,9 +3,7 @@ import { JobItem, NavPage, PortalKey, StatusData, WorkspaceTab } from './types';
 import { Sidebar } from './components/Sidebar';
 import { OverviewPage } from './components/OverviewPage';
 import { PortalWorkspace } from './components/PortalWorkspace';
-import { JobPitchPage } from './components/JobPitchPage';
 import { InterviewsPage } from './components/InterviewsPage';
-import { AnalyzerPage } from './components/AnalyzerPage';
 import { Naukri360Page } from './components/Naukri360Page';
 import { PipelinePage } from './components/PipelinePage';
 import { ProfilePage } from './components/ProfilePage';
@@ -31,20 +29,9 @@ export default function App() {
   const [gmailPass, setGmailPass] = useState('');
   const [tgToken, setTgToken] = useState('');
   const [tgChat, setTgChat] = useState('');
-  const [draftMsg, setDraftMsg] = useState('');
   const [copiedLink, setCopiedLink] = useState('');
 
-  const [jpTab, setJpTab] = useState<'analyzer' | 'templates' | 'history'>('analyzer');
-  const [jdText, setJdText] = useState('');
-  const [jdImageB64, setJdImageB64] = useState('');
-  const [jdImageMime, setJdImageMime] = useState('image/png');
-  const [jpLoading, setJpLoading] = useState(false);
-  const [jpError, setJpError] = useState('');
-  const [jpResult, setJpResult] = useState<any>(null);
-  const [tplCompany, setTplCompany] = useState('');
-  const [tplRole, setTplRole] = useState('Frontend / React Developer');
-  const [tplRecruiter, setTplRecruiter] = useState('');
-  const [autoDraft, setAutoDraft] = useState(false);
+  const [pitchSeed, setPitchSeed] = useState<{ jd_text: string; company: string; role: string; nonce: number } | null>(null);
 
   const [jobAge, setJobAge] = useState(2);
   const [maxApply, setMaxApply] = useState(25);
@@ -163,56 +150,14 @@ export default function App() {
     setTimeout(() => setCopiedLink(''), 1500);
   };
 
-  const handleJdImage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setJdImageMime(file.type || 'image/png');
-    const reader = new FileReader();
-    reader.onload = () => setJdImageB64((reader.result as string).split(',')[1] || '');
-    reader.readAsDataURL(file);
-  };
-
-  const runJobPitchAnalyze = async () => {
-    setJpLoading(true);
-    setJpError('');
-    try {
-      const res = await fetch('/api/jobpitch/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jd_text: jdText,
-          image_base64: jdImageB64,
-          image_mime: jdImageMime,
-          auto_draft: autoDraft,
-        }),
-      }).then((r) => r.json());
-      if (!res.ok) setJpError(res.error || 'Analysis failed');
-      else setJpResult(res.result);
-      fetchStatus();
-    } catch (err: any) {
-      setJpError(err?.message || 'Network error');
-    } finally {
-      setJpLoading(false);
-    }
-  };
-
-  const createGmailDraft = async (to: string, subject: string, body: string) => {
-    setDraftMsg('');
-    const res = await fetch('/api/jobpitch/gmail-draft', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to, subject, body }),
-    }).then((r) => r.json());
-    setDraftMsg(res.ok ? res.message : res.error || 'Failed to create draft');
-    setTimeout(() => setDraftMsg(''), 4000);
-  };
-
   const openPitchForJob = (job: JobItem) => {
-    setJdText(`Role: ${job.title}\nCompany: ${job.company}\nLink: ${job.url}`);
-    setTplCompany(job.company);
-    setTplRole(job.title);
-    setJpTab('analyzer');
-    setPage('jobpitch');
+    setPitchSeed({
+      jd_text: `Role: ${job.title}\nCompany: ${job.company}\nLink: ${job.url}`,
+      company: job.company,
+      role: job.title,
+      nonce: Date.now(),
+    });
+    setPage('naukri360');
   };
 
   const getPortalData = (p: PortalKey) => {
@@ -262,22 +207,12 @@ export default function App() {
           />
         )}
 
-        {page === 'analyzer' && (
-          <AnalyzerPage
-            status={status}
-            onNavigate={(p) => setPage(p)}
-            onRefresh={fetchStatus}
-            runPortalApply={runPortalApply}
-            post={post}
-            copyText={copyText}
-          />
-        )}
-
         {page === 'naukri360' && (
           <Naukri360Page
             status={status}
             onRefresh={fetchStatus}
             post={post}
+            pitchSeed={pitchSeed}
           />
         )}
 
@@ -288,11 +223,8 @@ export default function App() {
             scanMeta={status?.interview_scan_meta}
             onRefresh={fetchStatus}
             onOpenPitch={(company, role, contextText) => {
-              setJdText(contextText);
-              setTplCompany(company);
-              setTplRole(role);
-              setJpTab('analyzer');
-              setPage('jobpitch');
+              setPitchSeed({ jd_text: contextText, company, role, nonce: Date.now() });
+              setPage('naukri360');
             }}
           />
         )}
@@ -305,11 +237,8 @@ export default function App() {
             contacts={status?.contacts || []}
             onRefresh={fetchStatus}
             onOpenPitch={(company, role, contextText) => {
-              setJdText(contextText);
-              setTplCompany(company);
-              setTplRole(role);
-              setJpTab('analyzer');
-              setPage('jobpitch');
+              setPitchSeed({ jd_text: contextText, company, role, nonce: Date.now() });
+              setPage('naukri360');
             }}
             copyText={copyText}
           />
@@ -339,38 +268,6 @@ export default function App() {
             submitAnswer={submitAnswer}
             portalData={getPortalData(page)}
             logsEndRef={logsEndRef}
-          />
-        )}
-
-        {page === 'jobpitch' && (
-          <JobPitchPage
-            status={status}
-            jpTab={jpTab}
-            setJpTab={setJpTab}
-            jdText={jdText}
-            setJdText={setJdText}
-            jdImageB64={jdImageB64}
-            setJdImageB64={setJdImageB64}
-            jpLoading={jpLoading}
-            jpError={jpError}
-            jpResult={jpResult}
-            setJpResult={setJpResult}
-            draftMsg={draftMsg}
-            autoDraft={autoDraft}
-            setAutoDraft={setAutoDraft}
-            tplCompany={tplCompany}
-            setTplCompany={setTplCompany}
-            tplRole={tplRole}
-            setTplRole={setTplRole}
-            tplRecruiter={tplRecruiter}
-            setTplRecruiter={setTplRecruiter}
-            exp={exp}
-            resumeLink={resumeLink}
-            handleJdImage={handleJdImage}
-            runJobPitchAnalyze={runJobPitchAnalyze}
-            createGmailDraft={createGmailDraft}
-            copyText={copyText}
-            post={post}
           />
         )}
 

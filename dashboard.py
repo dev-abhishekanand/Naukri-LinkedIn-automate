@@ -12,7 +12,6 @@ The implementation lives in the ``dashboard_lib`` package:
   system     - session health, backup, system analyzer
   ats        - ATS radar
   jobpitch   - job pitch analyzer
-  mock_interview - mock interview turns
   processes  - managed subprocess runner
   scheduler  - IST slot scheduler
   snapshot   - /api/status snapshot builder
@@ -78,7 +77,6 @@ from dashboard_lib.analytics import generate_company_prep, calculate_indian_ctc,
 from dashboard_lib.system import run_session_health_check, build_backup_zip_bytes, compute_system_analyzer, compute_autoapply_health
 from dashboard_lib.ats import load_ats_watchlist, scan_ats_radar
 from dashboard_lib.jobpitch import extract_resume_text, _extract_apply_url, _finalize_job_pitch_action, _offline_job_pitch_fallback, _call_groq_job_pitch, analyze_job_pitch
-from dashboard_lib.mock_interview import run_mock_interview_turn
 from dashboard_lib.processes import stop_subprocess, run_subprocess
 from dashboard_lib.scheduler import _load_completed_slots, _mark_slot_completed, scheduler_loop
 from dashboard_lib.ats import DEFAULT_ATS_WATCHLIST

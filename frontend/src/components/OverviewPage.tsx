@@ -91,12 +91,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
               <div key={i} className="text-amber-200/90">• {w}</div>
             ))}
           </div>
-          <button
-            onClick={() => onNavigate('analyzer')}
-            className="h-8 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-medium"
-          >
-            Open Analyzer →
-          </button>
         </div>
       )}
 

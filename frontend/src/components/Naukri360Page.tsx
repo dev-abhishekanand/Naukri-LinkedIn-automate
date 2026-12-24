@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StatusData } from '../types';
 import { DeleteBtn, RestoreHiddenBar, useHiddenCards } from './useHiddenCards';
 
@@ -6,15 +6,29 @@ interface Naukri360PageProps {
   status: StatusData | null;
   onRefresh: () => void;
   post: (url: string, body?: any) => void;
+  pitchSeed?: { jd_text: string; company: string; role: string; nonce: number } | null;
 }
 
-export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh }) => {
+export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh, post, pitchSeed }) => {
   const { isHidden, hide, restoreAll, hiddenCount } = useHiddenCards('naukri360');
-  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles'>('discovery');
+  const [tab, setTab] = useState<'audit' | 'sim' | 'discovery' | 'profiles' | 'jd'>('discovery');
   const [selectedPid, setSelectedPid] = useState('default');
   const [busyAction, setBusyAction] = useState<string>('');
   const [actionMsg, setActionMsg] = useState('');
   const [appFilter, setAppFilter] = useState<'all' | 'applied' | 'external_apply' | 'manual_review'>('all');
+  const [jdText, setJdText] = useState('');
+  const [jdCompany, setJdCompany] = useState('');
+  const [jdRole, setJdRole] = useState('');
+  const [jdResult, setJdResult] = useState<any>(null);
+
+  useEffect(() => {
+    if (pitchSeed) {
+      setTab('jd');
+      setJdText(pitchSeed.jd_text);
+      setJdCompany(pitchSeed.company || '');
+      setJdRole(pitchSeed.role || '');
+    }
+  }, [pitchSeed]);
 
   // Full multi-profile onboarding form state
   const [newName, setNewName] = useState('');
@@ -127,6 +141,19 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
           : `PDF error: ${r.error}`
     );
 
+  const runJdAnalyze = () =>
+    callJson('/api/jobpitch/analyze', { jd_text: jdText, auto_draft: false }, 'jd_analyze', (r) => {
+      if (r?.ok) setJdResult(r.result);
+      return r?.ok
+        ? `JD analyzed: ATS ${r.result?.ats_score ?? '—'}% · ${r.result?.recommended_action || ''}`
+        : `JD analysis failed: ${r?.error || 'Unknown'}`;
+    });
+
+  const runJdDraft = () =>
+    callJson('/api/jobpitch/gmail-draft', { to: jdResult?.recruiter_email || '', subject: jdResult?.direct_subject || '', body: jdResult?.direct_body || '' }, 'jd_draft', (r) =>
+      r?.ok ? (r.message || 'Gmail draft created') : `Draft failed: ${r?.error || 'Unknown'}`
+    );
+
   const addProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
@@ -201,6 +228,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
               { id: 'audit', label: '2 · Overhaul & Audit (13)' },
               { id: 'sim', label: '3 · Resdex Sim' },
               { id: 'profiles', label: `4 · Profiles (${profiles.length})` },
+              { id: 'jd', label: '5 · JD Analyzer' },
             ].map((t) => (
               <button
                 key={t.id}
@@ -326,6 +354,87 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh 
       {actionMsg && (
         <div className="bg-indigo-500/15 border border-indigo-500/30 text-indigo-200 rounded-xl px-4 py-2.5 text-xs">
           {actionMsg}
+        </div>
+      )}
+
+      {tab === 'jd' && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-3">
+            <div className="font-semibold text-indigo-200">JD Analyzer — paste a job description, get ATS score, keyword gaps, tailored bullets &amp; outreach draft</div>
+            <div className="flex flex-wrap gap-2">
+              <input value={jdCompany} onChange={(e) => setJdCompany(e.target.value)} placeholder="Company" className="h-9 px-3 rounded-xl bg-slate-950 border border-white/10 text-white w-44" />
+              <input value={jdRole} onChange={(e) => setJdRole(e.target.value)} placeholder="Role" className="h-9 px-3 rounded-xl bg-slate-950 border border-white/10 text-white w-56" />
+            </div>
+            <textarea rows={10} value={jdText} onChange={(e) => setJdText(e.target.value)} placeholder="Paste the full job description here..." className="w-full bg-slate-950 border border-white/10 rounded-xl p-3 text-slate-200" />
+            <button disabled={busyAction === 'jd_analyze' || !jdText.trim()} onClick={runJdAnalyze} className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold disabled:opacity-50">
+              {busyAction === 'jd_analyze' ? 'Analyzing...' : 'Analyze JD'}
+            </button>
+          </div>
+
+          {jdResult && (
+            <div className="space-y-3">
+              <div className="bg-slate-900/70 border border-emerald-500/30 rounded-xl p-4 flex flex-wrap gap-4">
+                <div><div className="text-slate-400">ATS Score</div><div className="text-xl font-bold text-emerald-400">{jdResult.ats_score ?? '—'}%</div></div>
+                {jdResult.recommended_action && <div><div className="text-slate-400">Recommended</div><div className="font-semibold text-slate-100">{jdResult.recommended_action}</div></div>}
+                {jdResult.ghost_risk && <div><div className="text-slate-400">Ghost Risk</div><div className="font-semibold text-amber-300">{jdResult.ghost_risk}</div></div>}
+                {(jdResult.company || jdResult.role) && <div><div className="text-slate-400">Role</div><div className="font-semibold text-slate-100">{jdResult.role || jdRole} · {jdResult.company || jdCompany}</div></div>}
+              </div>
+              {Array.isArray(jdResult.ghost_reasons) && jdResult.ghost_reasons.length > 0 && (
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+                  <div className="font-semibold text-amber-300 mb-1">Ghost-job signals</div>
+                  {jdResult.ghost_reasons.map((r: string, i: number) => <div key={i} className="text-slate-300">• {r}</div>)}
+                </div>
+              )}
+              <div className="grid md:grid-cols-2 gap-3">
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+                  <div className="font-semibold text-emerald-300 mb-1">Matched keywords</div>
+                  {(jdResult.matched_keywords || []).map((k: string, i: number) => <span key={i} className="inline-block bg-emerald-500/15 text-emerald-200 rounded px-1.5 py-0.5 mr-1 mb-1">{k}</span>)}
+                  {(jdResult.matched_keywords || []).length === 0 && <span className="text-slate-500">—</span>}
+                </div>
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+                  <div className="font-semibold text-rose-300 mb-1">Missing keywords</div>
+                  {(jdResult.missing_keywords || []).map((k: string, i: number) => <span key={i} className="inline-block bg-rose-500/15 text-rose-200 rounded px-1.5 py-0.5 mr-1 mb-1">{k}</span>)}
+                  {(jdResult.missing_keywords || []).length === 0 && <span className="text-slate-500">—</span>}
+                </div>
+              </div>
+              {Array.isArray(jdResult.tailored_bullets) && jdResult.tailored_bullets.length > 0 && (
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+                  <div className="font-semibold text-indigo-200 mb-1">Tailored resume bullets</div>
+                  {jdResult.tailored_bullets.map((b: string, i: number) => <div key={i} className="text-slate-200">• {b}</div>)}
+                </div>
+              )}
+              {jdResult.direct_body && (
+                <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="font-semibold text-indigo-200">Outreach email draft</div>
+                    <button disabled={busyAction === 'jd_draft'} onClick={runJdDraft} className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white font-semibold disabled:opacity-50">Create Gmail Draft</button>
+                  </div>
+                  {jdResult.direct_subject && <div className="text-slate-300"><span className="text-slate-500">Subject:</span> {jdResult.direct_subject}</div>}
+                  <pre className="whitespace-pre-wrap text-slate-200">{jdResult.direct_body}</pre>
+                </div>
+              )}
+              {jdResult.linkedin_dm && <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4"><div className="font-semibold text-indigo-200 mb-1">LinkedIn DM</div><pre className="whitespace-pre-wrap text-slate-200">{jdResult.linkedin_dm}</pre></div>}
+              {jdResult.followup_body && <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4"><div className="font-semibold text-indigo-200 mb-1">Follow-up</div><pre className="whitespace-pre-wrap text-slate-200">{jdResult.followup_subject ? `${jdResult.followup_subject}\n\n` : ''}{jdResult.followup_body}</pre></div>}
+            </div>
+          )}
+
+          <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-semibold">Outreach History ({status?.jobpitch_history?.length ?? 0})</span>
+              <button onClick={() => post('/api/jobpitch/clear-history', {})} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium">Clear History</button>
+            </div>
+            {(status?.jobpitch_history || []).length === 0 && <div className="text-slate-500">No analyses yet — paste a JD above.</div>}
+            {(status?.jobpitch_history || []).map((item: any, i: number) => (
+              <div key={i} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-white/5">
+                <span className="font-medium text-slate-200">{item.company || 'Company'}</span>
+                <span className="text-slate-400">{item.role || ''}</span>
+                {item.ats_score ? <span className="text-emerald-300">{item.ats_score}% ATS</span> : null}
+                <select value={item.stage || 'New'} onChange={(e) => post('/api/jobpitch/stage', { index: i, stage: e.target.value })} className="ml-auto bg-slate-950 border border-white/10 rounded-lg px-2 py-1 text-xs">
+                  {['New', 'Draft Sent', 'Replied', 'Interview', 'Rejected', 'Archived'].map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
