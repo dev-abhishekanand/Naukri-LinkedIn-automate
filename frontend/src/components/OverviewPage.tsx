@@ -90,6 +90,67 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         </div>
       </div>
 
+      {/* Daily flow card: 08:30 watchdog → run both accounts → clear Needs You → evening scan */}
+      <div className="bg-slate-900/70 border border-white/10 rounded-2xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 className="text-sm font-semibold text-white">Your daily flow</h2>
+          <span className="text-[11px] text-slate-400">Both Naukri accounts · 40/day each · separate screens</span>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
+          {(() => {
+            const doneToday = (slot: string) => (status?.scheduler?.completed_today || []).some((c) => c.includes(slot));
+            const failedToday = (slot: string) => Object.keys(status?.scheduler?.failed || {}).some((k) => k.includes(slot));
+            const live = status?.autoapply_health?.live_runs || [];
+            const stepCls = (state: 'done' | 'todo' | 'warn') => state === 'done' ? 'border-emerald-500/40 bg-emerald-500/10' : state === 'warn' ? 'border-rose-500/40 bg-rose-500/10' : 'border-white/10 bg-slate-950/60';
+            const dotCls = (state: 'done' | 'todo' | 'warn') => state === 'done' ? 'bg-emerald-400' : state === 'warn' ? 'bg-rose-400' : 'bg-slate-600';
+            const steps: Array<{ n: string; title: string; sub: string; state: 'done' | 'todo' | 'warn'; action?: { label: string; onClick: () => void } }> = [
+              {
+                n: '1', title: '08:30 Session check',
+                sub: failedToday('08:30') ? 'Login problem — check alerts' : doneToday('08:30') ? 'Both logins verified' : 'Runs automatically 08:30',
+                state: failedToday('08:30') ? 'warn' : doneToday('08:30') ? 'done' : 'todo',
+              },
+              {
+                n: '2', title: 'Run auto-apply',
+                sub: live.length > 0 ? `Running now (${live.length} account${live.length > 1 ? 's' : ''})…` : 'Applies on both account screens in parallel',
+                state: live.length > 0 ? 'done' : 'todo',
+                action: live.length === 0 ? { label: '▶ Run both accounts', onClick: () => post('/api/naukri360/auto-apply-all', {}) } : undefined,
+              },
+              {
+                n: '3', title: 'Clear Needs You',
+                sub: `${status?.needs_you?.counts?.total ?? 0} waiting (questions, manual, Tier-C)`,
+                state: (status?.needs_you?.counts?.total ?? 0) > 0 ? 'warn' : 'done',
+                action: { label: 'Open inbox →', onClick: () => onNavigate('naukri360') },
+              },
+              {
+                n: '4', title: 'External queue',
+                sub: `${status?.needs_you?.external?.length ?? 0} company-site jobs to visit`,
+                state: 'todo',
+                action: { label: 'Review →', onClick: () => onNavigate('naukri360') },
+              },
+              {
+                n: '5', title: '20:00 Interview scan',
+                sub: doneToday('20:00') ? 'Gmail scanned today' : 'Runs automatically 20:00',
+                state: doneToday('20:00') ? 'done' : 'todo',
+              },
+            ];
+            return steps.map((s) => (
+              <div key={s.n} className={`rounded-xl border p-3 ${stepCls(s.state)}`}>
+                <div className="flex items-center gap-2 font-semibold text-slate-100">
+                  <span className={`w-2 h-2 rounded-full ${dotCls(s.state)}`} />
+                  <span className="text-slate-500">{s.n}.</span> {s.title}
+                </div>
+                <div className="text-slate-400 mt-1">{s.sub}</div>
+                {s.action && (
+                  <button onClick={s.action.onClick} className="mt-2 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold">
+                    {s.action.label}
+                  </button>
+                )}
+              </div>
+            ));
+          })()}
+        </div>
+      </div>
+
       {(status?.health_check?.warnings?.length ?? 0) > 0 && (
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3.5 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">

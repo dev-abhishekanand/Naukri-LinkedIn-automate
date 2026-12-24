@@ -894,10 +894,10 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             _n += 1
                     return _n
 
-                for age_days, page_limit, qcount in ((3, 5, 16), (7, 8, 12), (14, 6, 8)):
+                for age_days, page_limit, qcount in ((1, 8, 16), (3, 5, 16), (7, 8, 12), (14, 6, 8)):
                     if len(raw_found) >= max_items:
                         break
-                    if age_days > 3 and min_eligible and _eligible_estimate() >= min_eligible:
+                    if age_days > 1 and min_eligible and _eligible_estimate() >= min_eligible:
                         break
                     queries_for_pass = search_queries[:qcount]
                     for slug, q in queries_for_pass:
@@ -953,6 +953,13 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
     eligible = [x for x in kept_jobs if x["eligible"]]
     manual_rev = [x for x in kept_jobs if 60 <= x["score"] < _eff_threshold]
     rejected = [x for x in unique_jobs if x["score"] < 60]
+    score_histogram = {
+        "85_plus": sum(1 for x in unique_jobs if x["score"] >= 85),
+        "70_84": sum(1 for x in unique_jobs if 70 <= x["score"] < 85),
+        "65_69": sum(1 for x in unique_jobs if 65 <= x["score"] < 70),
+        "60_64": sum(1 for x in unique_jobs if 60 <= x["score"] < 65),
+        "below_60": sum(1 for x in unique_jobs if x["score"] < 60),
+    }
 
     payload = {
         "profile_id": profile_id,
@@ -963,8 +970,9 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
             "eligible": len(eligible),
             "manual_review": len(manual_rev),
             "rejected": len(rejected),
+            "score_histogram": score_histogram,
         },
-        "jobs": kept_jobs[:350],
+        "jobs": kept_jobs[:600],
     }
     disc_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return {"ok": True, **payload}
