@@ -131,6 +131,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           >
             {status?.scheduler?.enabled ? 'ON (8:45 AM IST)' : 'OFF'}
           </button>
+          <div className="text-[10px] text-slate-400 mt-1.5 space-y-0.5">
+            <div>Completed today: {(status?.scheduler?.completed_today || []).length}</div>
+            {Object.entries(status?.scheduler?.failed || {}).map(([k, v]: [string, any]) => (
+              <div key={k} className="text-rose-300">Failed: {k} — {String(v)}</div>
+            ))}
+          </div>
         </div>
       </div>
 

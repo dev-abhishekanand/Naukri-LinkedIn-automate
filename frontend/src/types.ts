@@ -50,7 +50,7 @@ export interface StatusData {
   pending_questions?: string[];
   learned_answers?: Record<string, string>;
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
-  scheduler?: { enabled: boolean; last_slot: string; slots: Array<{ time: string; label: string }> };
+  scheduler?: { enabled: boolean; last_slot: string; slots: Array<{ time: string; label: string }>; attempts?: Record<string, number>; failed?: Record<string, string>; completed_today?: string[] };
   jobpitch_history?: Array<{
     company: string;
     role: string;
@@ -153,6 +153,7 @@ export interface StatusData {
   autoapply_health?: {
     last_run?: any;
     by_profile?: Record<string, any>;
+    history_by_profile?: Record<string, any[]>;
     live_runs?: any[];
     live_by_profile?: Record<string, any>;
     sessions_by_profile?: Record<string, string>;

@@ -271,6 +271,14 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
                     ? <span className="text-slate-200">{lastRun.ts || '—'} · applied {lastRun.applied ?? 0}{lastRun.reason ? ` · ${lastRun.reason}` : ''}</span>
                     : <span className="text-slate-500">no runs recorded yet</span>}
                 </div>
+                <div>
+                  Profile score: <span className="text-slate-200">{status?.naukri360_reports_by_profile?.[p.id]?.score_after ?? '—'}/100</span>
+                </div>
+                {(status?.autoapply_health?.history_by_profile?.[p.id] || []).slice(0, 3).map((h: any, hi: number) => (
+                  <div key={hi} className="text-slate-500">
+                    {h.ts || ''} · applied {h.applied ?? 0} · external {h.external ?? 0} · failed {h.failed ?? 0}{h.reason ? ` · ${h.reason}` : ''}
+                  </div>
+                ))}
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <button

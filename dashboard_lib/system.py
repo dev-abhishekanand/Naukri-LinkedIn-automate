@@ -145,10 +145,13 @@ def compute_autoapply_health() -> dict:
     live_runs = read_live_runs()
     last = recent[0] if recent else None
     by_profile: dict[str, dict] = {}
+    history_by_profile: dict[str, list] = {}
     for rec in recent:
         pid = rec.get("profile_id") or ""
-        if pid and pid not in by_profile:
-            by_profile[pid] = rec
+        if pid:
+            history_by_profile.setdefault(pid, []).append(rec)
+            if pid not in by_profile:
+                by_profile[pid] = rec
     sessions = {}
     try:
         for p in load_naukri_profiles():
@@ -164,6 +167,7 @@ def compute_autoapply_health() -> dict:
         "last_reason": (last or {}).get("reason"),
         "last_at": (last or {}).get("ts"),
         "by_profile": by_profile,
+        "history_by_profile": history_by_profile,
         "live_runs": live_runs,
         "live_by_profile": {r.get("profile_id"): r for r in live_runs if r.get("profile_id")},
         "sessions_by_profile": sessions,

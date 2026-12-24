@@ -193,6 +193,18 @@ class TestAutoApplyBusySkip(unittest.TestCase):
             self.assertEqual(res.get("applied"), 0)
 
 
+class TestSnapshotCache(unittest.TestCase):
+    def test_cached_snapshot_has_core_keys(self):
+        from dashboard_lib.snapshot import build_status_snapshot
+
+        a = build_status_snapshot()
+        b = build_status_snapshot()
+        for key in ("needs_you", "autoapply_health", "naukri360_profiles", "scheduler"):
+            self.assertIn(key, a)
+            self.assertIn(key, b)
+        self.assertIn("completed_today", a["scheduler"])
+
+
 class TestProfileSync(unittest.TestCase):
     def test_sync_from_yaml_copies_ctc_and_exp(self):
         import optimizer.naukri360 as n360
