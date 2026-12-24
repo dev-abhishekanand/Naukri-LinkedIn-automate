@@ -796,6 +796,12 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
         _eff_threshold_early = 65
     if min_eligible is None:
         min_eligible = max(60, int(prof.get("daily_target") or 30) * 2)
+    _loc_slug = ""
+    for _loc in (prof.get("preferred_locations") or []):
+        _ls = str(_loc).strip().lower().replace(" ", "-")
+        if _ls and _ls not in ("remote", "india", "all-india", "work-from-home"):
+            _loc_slug = _ls
+            break
 
     raw_found: list[dict] = []
     with _session_lock(sess_name):
@@ -894,10 +900,12 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             _n += 1
                     return _n
 
-                for age_days, page_limit, qcount in ((1, 8, 16), (3, 5, 16), (7, 8, 12), (14, 6, 8)):
+                for _pass_idx, (age_days, page_limit, qcount, loc_slug) in enumerate(((1, 8, 16, None), (1, 6, 8, _loc_slug), (3, 5, 16, None), (7, 8, 12, None), (14, 6, 8, None))):
+                    if _pass_idx == 1 and not loc_slug:
+                        continue  # no usable preferred location; skip location pass
                     if len(raw_found) >= max_items:
                         break
-                    if age_days > 1 and min_eligible and _eligible_estimate() >= min_eligible:
+                    if _pass_idx > 0 and min_eligible and _eligible_estimate() >= min_eligible:
                         break
                     queries_for_pass = search_queries[:qcount]
                     for slug, q in queries_for_pass:
@@ -907,8 +915,8 @@ def discover_naukri_jobs_for_profile(profile_id: str = "default", max_items: int
                             if len(raw_found) >= max_items:
                                 break
                             pg_suffix = "" if pg_num == 1 else f"-{pg_num}"
-                            base = f"{slug}-jobs{pg_suffix}"
-                            s_url = f"https://www.naukri.com/{base}?k={q.replace(' ', '%20')}&experience={_exp_param}&jobAge={age_days}"
+                            base = f"{slug}-jobs-in-{loc_slug}{pg_suffix}" if loc_slug else f"{slug}-jobs{pg_suffix}"
+                            s_url = f"https://www.naukri.com/{base}?k={q.replace(' ', '%20')}&experience={_exp_param}&jobAge={age_days}&sort=date"
                             if not _safe_goto(s_url, 2400):
                                 continue
                             _scroll_to_bottom()
@@ -1596,13 +1604,19 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
         if ans is not None:
             txt_inp = drawer.locator("input[type='text'], input[type='number'], textarea, [contenteditable='true']").last
             if txt_inp.count() > 0:
-                txt_inp.fill(ans)
-                answered = True
+                try:
+                    txt_inp.fill(ans, timeout=3000)
+                    answered = True
+                except Exception:
+                    answered = False
             else:
                 opt = drawer.locator(f"label:has-text('{ans}'), button:has-text('{ans}')").first
                 if opt.count() > 0:
-                    opt.click()
-                    answered = True
+                    try:
+                        opt.click(timeout=3000)
+                        answered = True
+                    except Exception:
+                        answered = False
 
         if not answered:
             uq_path = pdir / "unanswered_questions.json"
@@ -1614,7 +1628,10 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
 
         save_btn = drawer.locator("button:has-text('Save'), button:has-text('Submit'), .sendMsg").last
         if save_btn.count() > 0:
-            save_btn.click()
+            try:
+                save_btn.click(timeout=3000)
+            except Exception:
+                pass
             page.wait_for_timeout(1500)
         else:
             break
@@ -1665,7 +1682,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
 
     with _session_lock(sess):
         try:
-            disc = discover_naukri_jobs_for_profile(profile_id, max_items=3000, min_eligible=int(target * 2))
+            disc = discover_naukri_jobs_for_profile(profile_id, max_items=4500, min_eligible=int(target * 2))
         except Exception as exc:
             log_portal_line("naukri", f"[naukri360:{profile_id}] Discovery error ({exc}); using cached jobs if available.")
             disc_file = pdir / "discovered_jobs.json"
@@ -1743,7 +1760,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                                         sim_sc = score_job_0_100(stitle, stitle, prof_eff)
                                         if sim_sc["score"] >= threshold:
                                             seen_urls.add(s_nu)
-                                            candidates.append({"title": stitle, "company": "Similar Job", "url": shref, "snippet": stitle, **sim_sc})
+                                            candidates.append({"title": stitle, "company": "", "url": shref, "snippet": stitle, **sim_sc})
                                             extra_added += 1
                             except Exception:
                                 pass
