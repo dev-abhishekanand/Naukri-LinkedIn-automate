@@ -413,7 +413,7 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
           </div>
 
           <div className="bg-slate-900/70 border border-white/10 rounded-xl p-4">
-            <div className="font-semibold text-rose-200 mb-2">Manual review ({status?.needs_you?.manual_review?.length ?? 0})</div>
+            <div className="font-semibold text-rose-200 mb-2">Clicked but not confirmed — verify on Naukri, then Mark applied ({status?.needs_you?.manual_review?.length ?? 0})</div>
             {(status?.needs_you?.manual_review || []).length === 0 && <div className="text-slate-500">Nothing needs manual review.</div>}
             {(status?.needs_you?.manual_review || []).map((a: any, i: number) => (
               <div key={i} className="flex flex-wrap items-center gap-2 py-1.5 border-b border-white/5">

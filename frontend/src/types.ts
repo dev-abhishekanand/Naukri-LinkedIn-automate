@@ -48,7 +48,6 @@ export interface StatusData {
   hirist_applied_today?: number;
   hirist_daily_tracker?: TrackerRow[];
   pending_questions?: string[];
-  learned_answers?: Record<string, string>;
   resume_info?: { filename: string; exists: boolean; size_kb?: number; updated_at: string | null };
   scheduler?: { enabled: boolean; last_slot: string; slots: Array<{ time: string; label: string }>; attempts?: Record<string, number>; failed?: Record<string, string>; completed_today?: string[] };
   jobpitch_history?: Array<{
@@ -69,17 +68,12 @@ export interface StatusData {
   resume_variants?: ResumeVariant[];
   offers?: OfferItem[];
   contacts?: ContactItem[];
-  skill_gap_summary?: {
-    top_missing: Array<{ skill: string; count: number }>;
-    suggested_project: { title: string; summary: string };
-  };
   rejection_insights?: {
     ghosted_count: number;
     rejected_count: number;
     best_portal: string;
     takeaway: string;
   };
-  daily_focus?: Array<{ type: string; title: string; subtitle: string; page: NavPage }>;
   health_check?: {
     ok: boolean;
     portals: Record<string, boolean>;

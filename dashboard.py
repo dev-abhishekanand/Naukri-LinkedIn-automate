@@ -70,7 +70,7 @@ from dashboard_lib.storage import get_active_resume_path, load_json_list, load_m
 from dashboard_lib.digest import create_gmail_draft, send_morning_digest
 from dashboard_lib.interviews import load_interview_scan_meta, _decode_mime_header, _extract_email_body, _fallback_classify_interview_email, reanalyze_existing_interviews, _classify_interview_email, scan_gmail_interviews
 from dashboard_lib.crm import _load_crm_overrides, _save_crm_overrides, _norm_company, build_unified_crm, compute_funnel_analytics
-from dashboard_lib.analytics import generate_company_prep, calculate_indian_ctc, score_ghost_job, classify_company_type, annotate_manual_jobs, compute_skill_gaps, compute_rejection_insights, compute_daily_focus
+from dashboard_lib.analytics import generate_company_prep, calculate_indian_ctc, score_ghost_job, classify_company_type, annotate_manual_jobs, compute_rejection_insights
 from dashboard_lib.system import run_session_health_check, compute_autoapply_health
 from dashboard_lib.jobpitch import extract_resume_text, _extract_apply_url, _finalize_job_pitch_action, _offline_job_pitch_fallback, _call_groq_job_pitch, analyze_job_pitch
 from dashboard_lib.processes import stop_subprocess, run_subprocess

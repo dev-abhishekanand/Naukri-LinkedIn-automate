@@ -4,7 +4,7 @@ import json
 import time
 from datetime import datetime
 from optimizer.naukri360 import build_profile_audit_report, get_profile_storage_dir, get_profile_telemetry_summary, list_profile_resumes, load_naukri_profiles
-from .analytics import annotate_manual_jobs, compute_daily_focus, compute_rejection_insights, compute_skill_gaps
+from .analytics import annotate_manual_jobs, compute_rejection_insights
 from .constants import APPLIED_JOBS_PATH, CONTACTS_PATH, DAILY_TRACKER_PATH, HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH, INBOX_PATH, INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH, INTERVIEWS_PATH, JOBPITCH_HISTORY_PATH, LI_APPLIED_PATH, LI_MANUAL_PATH, LI_TRACKER_PATH, LOGS_DIR, NAUKRI_EXTERNAL_PATH, OFFERS_PATH, PENDING_QUESTIONS_PATH, RESUME_VARIANTS_PATH, SESSIONS_DIR
 from .crm import _norm_company, build_unified_crm, compute_funnel_analytics
 from .interviews import load_interview_scan_meta
@@ -12,7 +12,7 @@ from .needsyou import compute_needs_you
 from .profile import _get_env_or_profile, load_profile
 from .scheduler import _load_scheduler_state
 from .state import run_state, scheduler_state, state_lock
-from .storage import get_active_resume_path, load_daily_tracker, load_json_list, load_learned_answers, load_manual_jobs
+from .storage import get_active_resume_path, load_daily_tracker, load_json_list, load_manual_jobs
 from .system import compute_autoapply_health, run_session_health_check
 
 
@@ -85,7 +85,6 @@ def _build_status_snapshot_uncached() -> dict:
     snapshot["crm_followup_due"] = sum(1 for c in crm_items if c.get("needs_followup"))
     snapshot["funnel_analytics"] = compute_funnel_analytics(crm_items)
     snapshot["pending_questions"] = load_json_list(PENDING_QUESTIONS_PATH)
-    snapshot["learned_answers"] = load_learned_answers()
     _sched = _load_scheduler_state()
     _today = datetime.now().strftime("%Y-%m-%d")
     snapshot["scheduler"] = {
@@ -104,9 +103,7 @@ def _build_status_snapshot_uncached() -> dict:
     snapshot["resume_variants"] = load_json_list(RESUME_VARIANTS_PATH)
     snapshot["offers"] = load_json_list(OFFERS_PATH)
     snapshot["contacts"] = load_json_list(CONTACTS_PATH)
-    snapshot["skill_gap_summary"] = compute_skill_gaps()
     snapshot["rejection_insights"] = compute_rejection_insights(crm_items)
-    snapshot["daily_focus"] = compute_daily_focus(snapshot["interviews"], crm_items, snapshot["manual_jobs"])
     snapshot["health_check"] = run_session_health_check()
     snapshot["autoapply_health"] = compute_autoapply_health()
     snapshot["needs_you"] = compute_needs_you()

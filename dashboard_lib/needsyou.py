@@ -87,8 +87,13 @@ def compute_needs_you() -> dict:
         apps = _load_json(pdir / "applications.json", [])
         if isinstance(apps, list):
             seen_urls = {norm_url(a.get("url", "")) for a in apps}
+            _you_seen: set = set()
             for app in reversed(apps):
                 status = app.get("status")
+                _dedupe_key = (pid, status, norm_url(app.get("url", "")))
+                if _dedupe_key in _you_seen:
+                    continue
+                _you_seen.add(_dedupe_key)
                 if status == "manual_review":
                     manual_review.append({**app, "profile_id": pid})
                 elif status == "external_apply":

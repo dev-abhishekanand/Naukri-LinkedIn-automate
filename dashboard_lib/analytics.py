@@ -194,25 +194,6 @@ def annotate_manual_jobs(jobs: list[dict], company_rejects: dict[str, int] | Non
     return out
 
 
-def compute_skill_gaps() -> dict:
-    counts: dict[str, int] = {}
-    for hp in load_json_list(JOBPITCH_HISTORY_PATH):
-        res = hp.get("result") or {}
-        for kw in (res.get("missing_keywords") or []):
-            k = str(kw).strip()
-            if k:
-                counts[k] = counts.get(k, 0) + 1
-    ranked = sorted(({"skill": k, "count": v} for k, v in counts.items()), key=lambda x: x["count"], reverse=True)[:8]
-    top_skill = ranked[0]["skill"] if ranked else "GraphQL / Micro-frontends"
-    return {
-        "top_missing": ranked,
-        "suggested_project": {
-            "title": f"Weekend Proof-of-Work: {top_skill} Production Mini-App",
-            "summary": f"Build a focused Next.js + TypeScript demo showcasing {top_skill} with Playwright E2E tests and a Core Web Vitals benchmark in the README.",
-        },
-    }
-
-
 def compute_rejection_insights(crm_jobs: list[dict]) -> dict:
     if not crm_jobs:
         return {"ghosted_count": 0, "rejected_count": 0, "best_portal": "-", "takeaway": "Apply and scan Gmail to unlock pattern insights."}
@@ -232,38 +213,4 @@ def compute_rejection_insights(crm_jobs: list[dict]) -> dict:
     )
     return {"ghosted_count": len(ghosted), "rejected_count": len(rejected), "best_portal": best_p, "takeaway": takeaway}
 
-
-def compute_daily_focus(interviews: list[dict], crm_jobs: list[dict], manual_jobs: list[dict]) -> list[dict]:
-    moves: list[dict] = []
-    for iv in interviews:
-        if iv.get("status") in ("Upcoming", "Pending") and iv.get("category") in ("interview", "assessment"):
-            moves.append({
-                "type": iv["category"].upper(),
-                "title": f"{iv.get('company')} — {iv.get('round') or iv.get('role') or 'Action Needed'}",
-                "subtitle": iv.get("scheduled_at") or iv.get("summary", "")[:80],
-                "page": "interviews",
-            })
-        if len(moves) >= 2:
-            break
-    for c in crm_jobs:
-        if c.get("needs_followup"):
-            moves.append({
-                "type": "FOLLOW-UP",
-                "title": f"Follow up: {c.get('company')} ({c.get('title')})",
-                "subtitle": f"{c.get('days_since_activity')} days since last touch · {c.get('portal')}",
-                "page": "pipeline",
-            })
-        if len(moves) >= 4:
-            break
-    for m in manual_jobs:
-        if m.get("ghost_risk", "Low") != "High":
-            moves.append({
-                "type": "HIGH-FIT APPLY",
-                "title": f"{m.get('company')} — {m.get('title')}",
-                "subtitle": f"{m.get('score', 4)}/5 ★ • {m.get('posted', 'Recent')}",
-                "page": "naukri",
-            })
-        if len(moves) >= 5:
-            break
-    return moves[:5]
 
