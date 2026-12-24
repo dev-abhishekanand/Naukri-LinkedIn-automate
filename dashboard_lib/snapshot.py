@@ -4,8 +4,7 @@ import json
 from datetime import datetime
 from optimizer.naukri360 import build_profile_audit_report, get_profile_storage_dir, get_profile_telemetry_summary, list_profile_resumes, load_naukri_profiles
 from .analytics import annotate_manual_jobs, compute_daily_focus, compute_rejection_insights, compute_skill_gaps
-from .ats import load_ats_watchlist
-from .constants import APPLIED_JOBS_PATH, ATS_JOBS_PATH, CONTACTS_PATH, DAILY_TRACKER_PATH, HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH, INBOX_PATH, INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH, INTERVIEWS_PATH, JOBPITCH_HISTORY_PATH, LI_APPLIED_PATH, LI_MANUAL_PATH, LI_TRACKER_PATH, LOGS_DIR, NAUKRI_EXTERNAL_PATH, OFFERS_PATH, PENDING_QUESTIONS_PATH, RESUME_VARIANTS_PATH, SESSIONS_DIR
+from .constants import APPLIED_JOBS_PATH, CONTACTS_PATH, DAILY_TRACKER_PATH, HIRIST_APPLIED_PATH, HIRIST_MANUAL_PATH, HIRIST_TRACKER_PATH, INBOX_PATH, INSTAHYRE_APPLIED_PATH, INSTAHYRE_MANUAL_PATH, INSTAHYRE_TRACKER_PATH, INTERVIEWS_PATH, JOBPITCH_HISTORY_PATH, LI_APPLIED_PATH, LI_MANUAL_PATH, LI_TRACKER_PATH, LOGS_DIR, NAUKRI_EXTERNAL_PATH, OFFERS_PATH, PENDING_QUESTIONS_PATH, RESUME_VARIANTS_PATH, SESSIONS_DIR
 from .crm import _norm_company, build_unified_crm, compute_funnel_analytics
 from .interviews import load_interview_scan_meta
 from .profile import _get_env_or_profile, load_profile
@@ -79,8 +78,6 @@ def build_status_snapshot() -> dict:
     }
     snapshot["resume_variants"] = load_json_list(RESUME_VARIANTS_PATH)
     snapshot["offers"] = load_json_list(OFFERS_PATH)
-    snapshot["ats_watchlist"] = load_ats_watchlist()
-    snapshot["ats_radar_jobs"] = load_json_list(ATS_JOBS_PATH)
     snapshot["contacts"] = load_json_list(CONTACTS_PATH)
     snapshot["skill_gap_summary"] = compute_skill_gaps()
     snapshot["rejection_insights"] = compute_rejection_insights(crm_items)

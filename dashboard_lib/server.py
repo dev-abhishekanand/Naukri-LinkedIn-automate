@@ -5,7 +5,6 @@ from .routes.automation import AutomationRoutesMixin
 from .routes.jobpitch import JobPitchRoutesMixin
 from .routes.pipeline import PipelineRoutesMixin
 from .routes.naukri360 import Naukri360RoutesMixin
-from .routes.ats import AtsRoutesMixin
 from http.server import ThreadingHTTPServer
 from urllib.parse import urlparse
 import json
@@ -24,7 +23,6 @@ class Handler(
     JobPitchRoutesMixin,
     PipelineRoutesMixin,
     Naukri360RoutesMixin,
-    AtsRoutesMixin,
     JsonHTTPHandler,
 ):
     def do_GET(self):
@@ -83,8 +81,6 @@ class Handler(
         if self.handle_post_pipeline(path):
             return
         if self.handle_post_naukri360(path):
-            return
-        if self.handle_post_ats(path):
             return
         self._send_json({"error": "Not found"}, 404)
 

@@ -232,8 +232,6 @@ export default function App() {
         {page === 'pipeline' && (
           <PipelinePage
             crmJobs={status?.crm_jobs || []}
-            atsWatchlist={status?.ats_watchlist || []}
-            atsJobs={status?.ats_radar_jobs || []}
             contacts={status?.contacts || []}
             onRefresh={fetchStatus}
             onOpenPitch={(company, role, contextText) => {

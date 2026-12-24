@@ -125,7 +125,6 @@ def compute_system_analyzer(snapshot: dict) -> dict:
         {"feature": "Gmail Interview Scanner (20:00 IST)", "ok": not bool(iv_meta.get("error")), "detail": f"Last scan: {iv_meta.get('last_scan') or 'Never'}"},
         {"feature": "Follow-Up Queue (7+ Days)", "ok": (snapshot.get("crm_followup_due") or 0) == 0, "detail": f"{snapshot.get('crm_followup_due') or 0} follow-up(s) due"},
         {"feature": "Indian NP & CTC Auto-Fill", "ok": indian_ready, "detail": "Configured" if indian_ready else "Missing NP/CTC in Profile"},
-        {"feature": "ATS Career Radar", "ok": len(snapshot.get("ats_radar_jobs") or []) > 0, "detail": f"{len(snapshot.get('ats_radar_jobs') or [])} direct roles cached"},
     ]
 
     return {
