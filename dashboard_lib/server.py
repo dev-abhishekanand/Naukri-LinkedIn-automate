@@ -1,6 +1,7 @@
 """Dashboard HTTP server (route dispatch + startup)."""
 
 from .http_base import JsonHTTPHandler
+from optimizer.ledger import read_run_status, request_run_stop
 from .routes.automation import AutomationRoutesMixin
 from .routes.jobpitch import JobPitchRoutesMixin
 from .routes.pipeline import PipelineRoutesMixin
@@ -47,6 +48,10 @@ class Handler(
             self.end_headers()
             self.wfile.write(data)
             return
+        if path.startswith("/api/runs/"):
+            run_id = path.rsplit("/", 1)[-1]
+            self._send_json(read_run_status(run_id))
+            return
         if path == "/api/backup":
             zbytes = build_backup_zip_bytes()
             fname = f"job-command-backup-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
@@ -74,6 +79,11 @@ class Handler(
 
     def do_POST(self):
         path = urlparse(self.path).path
+        if path.startswith("/api/runs/") and path.endswith("/stop"):
+            run_id = path[len("/api/runs/"):-len("/stop")]
+            request_run_stop(run_id)
+            self._send_json({"ok": True, "stopped": True, "run_id": run_id})
+            return
         if self.handle_post_automation(path):
             return
         if self.handle_post_jobpitch(path):

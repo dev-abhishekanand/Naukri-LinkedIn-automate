@@ -1,8 +1,11 @@
 """Naukri 360 profile, discovery, telemetry and auto-apply POST routes."""
 
 import json
+import threading
+import uuid
 from optimizer.naukri360 import add_naukri_profile, apply_live_profile_overhaul, capture_profile_audit_snapshot, connect_profile_naukri_session, discover_naukri_jobs_for_profile, fetch_naukri_performance_telemetry, get_profile_storage_dir, load_naukri_profiles, refresh_profile_resume_only, run_3day_overhaul_check, run_all_profiles_auto_apply, run_naukri360_auto_apply, save_naukri_profiles, tailor_resume_for_job, upload_profile_resume
 from ..constants import DATA_DIR
+from ..state import run_state, state_lock
 
 
 class Naukri360RoutesMixin:
@@ -100,15 +103,25 @@ class Naukri360RoutesMixin:
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             payload = json.loads(raw)
-            try:
-                res = run_naukri360_auto_apply(
-                    payload.get("profile_id", "default"),
-                    max_apply=payload.get("max_apply"),
-                    dry_run=bool(payload.get("dry_run", False)),
-                )
-                self._send_json(res)
-            except Exception as exc:
-                self._send_json({"ok": False, "error": str(exc)}, 500)
+            pid = payload.get("profile_id", "default")
+            run_id = uuid.uuid4().hex[:12]
+
+            def _run_single():
+                try:
+                    res = run_naukri360_auto_apply(
+                        pid,
+                        max_apply=payload.get("max_apply"),
+                        dry_run=bool(payload.get("dry_run", False)),
+                        run_id=run_id,
+                    )
+                    with state_lock:
+                        run_state["last_status"] = f"{pid}: applied={res.get('applied', 0)} external={res.get('external', 0)} failed={res.get('failed', 0)} run={run_id}"
+                except Exception as exc:
+                    with state_lock:
+                        run_state["last_status"] = f"{pid}: error {exc} run={run_id}"
+
+            threading.Thread(target=_run_single, daemon=True).start()
+            self._send_json({"ok": True, "started": True, "run_id": run_id, "profile_id": pid}, 202)
             return True
 
         if path == "/api/naukri360/auto-apply-all":
@@ -118,11 +131,30 @@ class Naukri360RoutesMixin:
                 payload = json.loads(raw) if raw.strip() else {}
             except Exception:
                 payload = {}
-            try:
-                res = run_all_profiles_auto_apply(per_profile_target=30, dry_run=bool(payload.get("dry_run", False)))
-                self._send_json(res)
-            except Exception as exc:
-                self._send_json({"ok": False, "error": str(exc)}, 500)
+            with state_lock:
+                if run_state["is_running"]:
+                    self._send_json({"ok": False, "message": "Already running"}, 409)
+                    return True
+                run_id = uuid.uuid4().hex[:12]
+                run_state["is_running"] = True
+                run_state["last_run"] = "Naukri360 Auto-Apply (all accounts)"
+                run_state["last_status"] = f"running run={run_id}"
+                run_state["run_id"] = run_id
+
+            def _run_all():
+                try:
+                    res = run_all_profiles_auto_apply(per_profile_target=30, dry_run=bool(payload.get("dry_run", False)), run_id=run_id)
+                    with state_lock:
+                        run_state["last_status"] = f"success (applied={res.get('total_applied', 0)}) run={run_id}" if res.get("ok") else f"failed ({res.get('error') or res.get('reason')}) run={run_id}"
+                except Exception as exc:
+                    with state_lock:
+                        run_state["last_status"] = f"error: {exc} run={run_id}"
+                finally:
+                    with state_lock:
+                        run_state["is_running"] = False
+
+            threading.Thread(target=_run_all, daemon=True).start()
+            self._send_json({"ok": True, "started": True, "run_id": run_id}, 202)
             return True
 
         if path == "/api/naukri360/telemetry-all":

@@ -68,9 +68,16 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           <button
             disabled={isRunning}
             onClick={() => post('/api/run')}
-            className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold disabled:opacity-50"
+            className="h-9 px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-xs font-medium disabled:opacity-50"
           >
             {isRunning ? 'Running...' : 'Run Morning Optimizer'}
+          </button>
+          <button
+            disabled={isRunning}
+            onClick={() => post('/api/naukri360/auto-apply-all', {})}
+            className="h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold disabled:opacity-50"
+          >
+            ▶ Run Auto-Apply (both Naukri accounts)
           </button>
           {isRunning && (
             <button

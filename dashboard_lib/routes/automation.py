@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import sys
 import threading
+import uuid
 from datetime import datetime
 from optimizer.naukri360 import run_all_profiles_auto_apply
 from ..constants import RESUME_META_PATH, RESUME_PATH, ROOT_DIR
@@ -32,19 +33,21 @@ class AutomationRoutesMixin:
             payload = json.loads(raw)
             max_a = int(payload.get("max_apply", 30))
             dry_run = bool(payload.get("dry_run", False))
+            run_id = uuid.uuid4().hex[:12]
             with state_lock:
                 if run_state["is_running"]:
                     self._send_json({"ok": False, "message": "Already running"}, 409)
                     return True
                 run_state["is_running"] = True
                 run_state["last_run"] = "Naukri 360 Auto-Apply (Primary + Secondary)"
-                run_state["last_status"] = "running"
+                run_state["last_status"] = f"running run={run_id}"
+                run_state["run_id"] = run_id
 
             def _run_naukri_both():
                 from optimizer.storage import log_portal_line
                 log_portal_line("naukri", "Started Naukri 360 Auto-Apply across Primary & Secondary profiles...")
                 try:
-                    res = run_all_profiles_auto_apply(per_profile_target=max_a, dry_run=dry_run)
+                    res = run_all_profiles_auto_apply(per_profile_target=max_a, dry_run=dry_run, run_id=run_id)
                     status = f"success (applied={res.get('total_applied', 0)})" if res.get("ok") else f"failed ({res.get('reason', 'unknown')})"
                     with state_lock:
                         run_state["last_status"] = status

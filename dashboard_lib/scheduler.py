@@ -14,6 +14,7 @@ import json
 import sys
 import threading
 import time
+import uuid
 from optimizer.naukri360 import load_naukri_profiles, refresh_profile_resume_only, run_3day_overhaul_check, run_all_profiles_auto_apply
 from optimizer.storage import atomic_write_json, log_portal_line
 from .constants import SCHEDULER_STATE_PATH
@@ -195,7 +196,7 @@ def scheduler_loop():
                 if hhmm >= "09:00":
                     n360_key = f"{today_str} naukri360_60day"
                     if _slot_due(n360_key, completed):
-                        _start_tracked_thread(n360_key, run_all_profiles_auto_apply, per_profile_target=30)
+                        _start_tracked_thread(n360_key, run_all_profiles_auto_apply, per_profile_target=30, run_id=uuid.uuid4().hex[:12])
                     li_key = f"{today_str} linkedin_25day"
                     if _slot_due(li_key, completed):
                         _start_pending_subprocess(

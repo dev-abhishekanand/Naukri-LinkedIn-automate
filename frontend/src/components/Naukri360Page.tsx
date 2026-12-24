@@ -110,18 +110,17 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
 
   const runAutoApply = () =>
     callJson('/api/naukri360/auto-apply', { profile_id: selectedPid }, 'apply', (r) =>
-      r.ok
-        ? `Auto-Apply finished (${r.mode}): Applied ${r.applied}, External ${r.external}, Queued ${r.queued}, Manual ${r.manual_review}, Low-Match Skipped ${r.skipped_low_match}, Company-Dup Skipped ${r.skipped_company_dup ?? 0}.`
-        : `Auto-Apply failed: ${r.error || 'Unknown'}`
+      r.started
+        ? `Auto-Apply started on ${selectedPid} screen (run ${r.run_id}) — live progress shows on the account card above.`
+        : `Auto-Apply failed to start: ${r.error || r.message || 'Unknown'}`
     );
 
   const runAutoApplyAll = () =>
-    callJson('/api/naukri360/auto-apply-all', {}, 'apply_all', (r) => {
-      const targetSum = (r.profiles || []).reduce((s: number, p: any) => s + (p.target || 0), 0);
-      return r.ok
-        ? `Multi-Profile Apply complete (${targetSum}/day across ${(r.profiles || []).length} connected accounts, one screen each): Total Applied ${r.total_applied} (0 duplicate companies).`
-        : `Multi-Profile Apply failed: ${r.error || 'Unknown'}`;
-    });
+    callJson('/api/naukri360/auto-apply-all', {}, 'apply_all', (r) =>
+      r.started
+        ? `Multi-profile run started (run ${r.run_id}) — both account screens run in parallel; progress shows on the account cards.`
+        : `Multi-Profile Apply failed to start: ${r.error || r.message || 'Unknown'}`
+    );
 
   const runTelemetryAll = () =>
     callJson('/api/naukri360/telemetry-all', {}, 'telemetry_all', (r) =>
@@ -247,12 +246,13 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
         {profiles.map((p) => {
           const pt = status?.naukri360_telemetry?.[p.id];
           const lastRun = status?.autoapply_health?.by_profile?.[p.id];
+          const liveRun = status?.autoapply_health?.live_by_profile?.[p.id];
           const selected = p.id === selectedPid;
           return (
-            <button
+            <div
               key={p.id}
               onClick={() => setSelectedPid(p.id)}
-              className={`text-left rounded-2xl border p-4 transition ${selected ? 'bg-indigo-600/20 border-indigo-400 ring-1 ring-indigo-400' : 'bg-slate-900/70 border-white/10 hover:border-white/25'}`}
+              className={`cursor-pointer text-left rounded-2xl border p-4 transition ${selected ? 'bg-indigo-600/20 border-indigo-400 ring-1 ring-indigo-400' : 'bg-slate-900/70 border-white/10 hover:border-white/25'}`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-sm text-white">{p.name}</span>
@@ -270,10 +270,28 @@ export const Naukri360Page: React.FC<Naukri360PageProps> = ({ status, onRefresh,
                     : <span className="text-slate-500">no runs recorded yet</span>}
                 </div>
               </div>
+              {liveRun && (
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-emerald-300 font-medium">
+                      ● Running {liveRun.run_id} — {liveRun.outcomes_total ?? 0} checked · applied {liveRun.applied ?? 0} · failed {liveRun.failed ?? 0}
+                    </span>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); fetch(`/api/runs/${liveRun.run_id}/stop`, { method: 'POST' }).then(() => onRefresh()); }}
+                      className="px-2 py-1 rounded-md bg-rose-600/80 hover:bg-rose-500 text-white text-[10px] font-semibold"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                  <div className="h-1.5 rounded bg-slate-800 overflow-hidden">
+                    <div className="h-full bg-emerald-400 transition-all" style={{ width: `${liveRun.target ? Math.min(100, Math.round(((liveRun.outcomes_total ?? 0) / liveRun.target) * 100)) : 0}%` }} />
+                  </div>
+                </div>
+              )}
               <div className={`text-[11px] mt-2 font-medium ${selected ? 'text-indigo-300' : 'text-slate-500'}`}>
                 {selected ? '● Viewing this account screen' : '○ Click to open this account screen'}
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

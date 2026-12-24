@@ -153,6 +153,8 @@ export interface StatusData {
   autoapply_health?: {
     last_run?: any;
     by_profile?: Record<string, any>;
+    live_runs?: any[];
+    live_by_profile?: Record<string, any>;
     sessions_by_profile?: Record<string, string>;
     sessions_distinct?: boolean;
   };

@@ -193,6 +193,37 @@ class TestAutoApplyBusySkip(unittest.TestCase):
             self.assertEqual(res.get("applied"), 0)
 
 
+class TestLedgerRunControl(unittest.TestCase):
+    def test_live_status_and_stop_flag(self):
+        import optimizer.ledger as ledger
+
+        old_runs, old_data = ledger.RUNS_DIR, ledger.DATA_DIR
+        with tempfile.TemporaryDirectory() as td:
+            ledger.RUNS_DIR = Path(td) / "runs"
+            ledger.DATA_DIR = Path(td)
+            try:
+                ledger.append_run_event({"event": "run_started", "engine": "naukri360", "run_id": "live1", "profile_id": "default", "target": 40})
+                ledger.append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": "live1", "profile_id": "default", "outcome": "applied", "title": "React Dev"})
+                ledger.append_run_event({"event": "job_outcome", "engine": "naukri360", "run_id": "live1", "profile_id": "default", "outcome": "failed", "title": "FE Dev"})
+                st = ledger.read_run_status("live1")
+                self.assertTrue(st["found"])
+                self.assertFalse(st["finished"])
+                self.assertEqual(st["applied"], 1)
+                self.assertEqual(st["outcomes_total"], 2)
+                live = ledger.read_live_runs()
+                self.assertEqual([r["run_id"] for r in live], ["live1"])
+                self.assertFalse(ledger.run_stop_requested("live1"))
+                ledger.request_run_stop("live1")
+                self.assertTrue(ledger.run_stop_requested("live1"))
+                ledger.append_run_event({"event": "run_finished", "engine": "naukri360", "run_id": "live1", "profile_id": "default", "applied": 1, "external": 0, "failed": 1, "stopped": True})
+                st2 = ledger.read_run_status("live1")
+                self.assertTrue(st2["finished"])
+                self.assertEqual(ledger.read_live_runs(), [])
+                self.assertFalse(ledger.read_run_status("nope")["found"])
+            finally:
+                ledger.RUNS_DIR, ledger.DATA_DIR = old_runs, old_data
+
+
 class TestPerAccountLocks(unittest.TestCase):
     def test_different_sessions_can_run_concurrently(self):
         from optimizer.runlock import naukri_apply_lock
@@ -276,7 +307,7 @@ class TestRunAllParallel(unittest.TestCase):
         calls = []
         calls_lock = threading.Lock()
 
-        def fake_apply(pid, max_apply=None, dry_run=False):
+        def fake_apply(pid, max_apply=None, dry_run=False, run_id=None):
             with calls_lock:
                 calls.append((pid, max_apply))
             barrier.wait(timeout=10)  # only passes if both accounts run concurrently

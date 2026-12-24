@@ -1541,13 +1541,13 @@ def _answer_naukri_chatbot(page, prof: dict, pdir: Path) -> bool:
     return "applied" in (page.inner_text("body") or "").lower()
 
 
-def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False) -> dict:
+def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False, run_id: str | None = None) -> dict:
     import uuid
 
     from .browser import find_naukri_apply_button, naukri_apply_confirmed
-    from .ledger import append_run_event
+    from .ledger import append_run_event, run_stop_requested
 
-    run_id = uuid.uuid4().hex[:12]
+    run_id = run_id or uuid.uuid4().hex[:12]
     from playwright.sync_api import sync_playwright
     from .browser import launch_context
     from .storage import add_applied_job, add_naukri_external_job, job_key, log_portal_line, norm_url
@@ -1572,7 +1572,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
     applied_today = sum(1 for a in apps if a.get("status") == "applied" and (a.get("date") or "").startswith(today))
 
     global_companies = _load_global_companies()
-    results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0, "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False}
+    results = {"applied": 0, "external": 0, "manual_review": 0, "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0, "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False, "stopped": False}
 
     with _session_lock(sess):
         try:
@@ -1615,6 +1615,11 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
                 extra_added = 0
                 deferred_external: list = []
                 while idx < len(candidates) and (applied_today + results["applied"] + results["dry_run"] < target):
+                    if run_stop_requested(run_id):
+                        results["stopped"] = True
+                        append_run_event({"event": "run_stopped", "engine": "naukri360", "run_id": run_id, "profile_id": profile_id, "dry_run": bool(dry_run)})
+                        log_portal_line("naukri", f"[naukri360:{profile_id}] Stop requested by user; finishing current queue recording and exiting.")
+                        break
                     job = candidates[idx]
                     idx += 1
                     ck = _norm_company(job.get("company", ""))
@@ -1801,7 +1806,7 @@ def _run_naukri360_auto_apply_impl(profile_id: str = "default", max_apply: int |
     return {"ok": True, "profile_id": profile_id, "mode": mode, "target": target, "run_id": run_id, "dry_run": bool(dry_run), **results}
 
 
-def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False) -> dict:
+def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None = None, dry_run: bool = False, run_id: str | None = None) -> dict:
     """Public entry point, guarded by this account's per-session lock.
 
     Different accounts (different session_name) may run in parallel on
@@ -1820,12 +1825,12 @@ def run_naukri360_auto_apply(profile_id: str = "default", max_apply: int | None 
                 "target": int(max_apply or _prof.get("daily_target") or 30),
                 "applied": 0, "external": 0, "manual_review": 0,
                 "skipped_low_match": 0, "skipped_company_dup": 0, "queued": 0,
-                "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False,
+                "dry_run": 0, "already_applied": 0, "failed": 0, "session_expired": False, "stopped": False,
             }
-        return _run_naukri360_auto_apply_impl(profile_id, max_apply=max_apply, dry_run=dry_run)
+        return _run_naukri360_auto_apply_impl(profile_id, max_apply=max_apply, dry_run=dry_run, run_id=run_id)
 
 
-def run_all_profiles_auto_apply(per_profile_target: int = 30, dry_run: bool = False, parallel: bool = True) -> dict:
+def run_all_profiles_auto_apply(per_profile_target: int = 30, dry_run: bool = False, parallel: bool = True, run_id: str | None = None) -> dict:
     """Run each account's daily target on its own session/screen, in parallel.
 
     Cross-account duplication is prevented by the claim registry
@@ -1841,7 +1846,7 @@ def run_all_profiles_auto_apply(per_profile_target: int = 30, dry_run: bool = Fa
         def _one(prof):
             pid = prof["id"]
             try:
-                return run_naukri360_auto_apply(pid, max_apply=int(prof.get("daily_target") or per_profile_target), dry_run=dry_run)
+                return run_naukri360_auto_apply(pid, max_apply=int(prof.get("daily_target") or per_profile_target), dry_run=dry_run, run_id=run_id)
             except Exception as exc:
                 return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "profile_id": pid, "applied": 0}
 
